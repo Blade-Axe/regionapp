@@ -3,9 +3,22 @@ import { EMPTY } from "./mc-status";
 import { legacyToHtml, stripCodes } from "./motd";
 import { DEFAULT_COLUMNS, describe, isKey } from "./metrics";
 import { normalizeId, parseSkins } from "./skins";
+import { seedDev } from "./dev-seed";
 
 export { McStatus } from "./mc-status";
 const app = new Hono<{ Bindings: Env }>();
+
+// Local development only. The variable DEV_SEED exists only in .dev.vars.
+// The seed runs again every 2 minutes. This keeps the status online,
+// because the alarm sets the status to offline after 180 seconds.
+let lastSeed = 0;
+app.use("/api/*", async (c, next) => {
+	if (c.env.DEV_SEED === "true" && Date.now() - lastSeed > 120_000) {
+		lastSeed = Date.now();
+		await seedDev(c.env.MC_STATUS.getByName("main"));
+	}
+	await next();
+});
 
 type PluginPayload = {
 	online?: boolean;

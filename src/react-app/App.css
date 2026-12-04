@@ -298,8 +298,13 @@
 .lb-tool {
 	all: unset;
 	cursor: pointer;
-	margin-left: 0.5rem;
 	color: var(--muted);
+}
+
+.lb-tools {
+	display: flex;
+	gap: 0.75rem;
+	margin-top: 0.25rem;
 }
 
 .lb-tool:hover,

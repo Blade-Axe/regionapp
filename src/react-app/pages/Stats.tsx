@@ -228,22 +228,24 @@ function Stats() {
 											{col.label}{" "}
 											{sortKey === col.key ? (dir === "desc" ? <i className="hn hn-angle-down"></i> : <i className="hn hn-angle-up"></i>) : "-"}
 										</button>
-										<button
-											className="lb-tool"
-											aria-label={`Change ${col.label}`}
-											onClick={() => setPicker({ index: i })}
-										>
-											[Edit]
-										</button>
-										{board.columns.length > 1 && (
+										<div className="lb-tools">
 											<button
 												className="lb-tool"
-												aria-label={`Remove ${col.label}`}
-												onClick={() => remove(i)}
+												aria-label={`Change ${col.label}`}
+												onClick={() => setPicker({ index: i })}
 											>
-												[×]
+												[Edit]
 											</button>
-										)}
+											{board.columns.length > 1 && (
+												<button
+													className="lb-tool"
+													aria-label={`Remove ${col.label}`}
+													onClick={() => remove(i)}
+												>
+													[×]
+												</button>
+											)}
+										</div>
 									</th>
 								))}
 							</tr>
