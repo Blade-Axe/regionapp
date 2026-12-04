@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import Head from "../components/Head";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 type Kind = "time" | "distance" | "tenths" | "count";
 type Meta = { key: string; label: string; group: string; kind: Kind };
@@ -8,8 +8,18 @@ type Row = { uuid: string; name: string; skin: string | null; values: number[] }
 type Board = { columns: Meta[]; rows: Row[] };
 type PickerTarget = { index: number | null };
 
-const STORAGE_KEY = "lb-columns";
 const MAX_COLUMNS = 5;
+
+// Same rule as the Worker uses in isKey. A bad key in the URL is dropped here.
+const KEY_PATTERN = /^[a-z0-9_]+:[a-z0-9_.:/-]{1,100}$/i;
+
+function parseColumns(raw: string | null): string[] | null {
+	if (!raw) return null;
+	const keys = [...new Set(raw.split(","))]
+		.filter((k) => KEY_PATTERN.test(k))
+		.slice(0, MAX_COLUMNS);
+	return keys.length > 0 ? keys : null;
+}
 
 const formatTicks = (ticks: number) => {
 	const minutes = Math.floor(ticks / 20 / 60);
@@ -21,19 +31,6 @@ function formatMetric(kind: Kind, value: number) {
 	if (kind === "distance") return `${(value / 100000).toFixed(2)} km`;
 	if (kind === "tenths") return (value / 10).toFixed(1);
 	return value.toLocaleString();
-}
-
-function loadColumns(): string[] | null {
-	try {
-		const raw = localStorage.getItem(STORAGE_KEY);
-		const parsed: unknown = raw ? JSON.parse(raw) : null;
-		if (Array.isArray(parsed) && parsed.every((k) => typeof k === "string")) {
-			return parsed as string[];
-		}
-	} catch {
-		// Storage is not available. Use the default columns.
-	}
-	return null;
 }
 
 function Picker({
@@ -92,7 +89,10 @@ function Picker({
 }
 
 function Stats() {
-	const [custom, setCustom] = useState<string[] | null>(loadColumns);
+	const [params, setParams] = useSearchParams();
+	const raw = params.get("columns");
+	// The array stays the same until the URL text changes. The fetch effect needs this.
+	const custom = useMemo(() => parseColumns(raw), [raw]);
 	const [dir, setDir] = useState<"desc" | "asc">("desc");
 	const [sort, setSort] = useState<string | null>(null);
 	const [board, setBoard] = useState<Board | null>(null);
@@ -142,17 +142,11 @@ function Stats() {
 	};
 
 	const updateColumns = (next: string[] | null) => {
-		try {
-			if (next) localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-			else localStorage.removeItem(STORAGE_KEY);
-		} catch {
-			// Storage is not available. The choice lasts until the page closes.
-		}
 		if (!next || (sort && !next.includes(sort))) {
 			setSort(null);
 			setDir("desc");
 		}
-		setCustom(next);
+		setParams(next ? { columns: next.join(",") } : {});
 	};
 
 	const pick = (key: string) => {

@@ -52,6 +52,10 @@ const pretty = (key: string) => {
 	return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
+// Builds the link to the leaderboard with one column. The key is "category:id".
+const statLink = (category: string, key: string) =>
+	`/stats?${new URLSearchParams({ columns: `${category}:${key}` }).toString()}`;
+
 function Rank({
 	entry,
 	category,
@@ -222,7 +226,9 @@ function User() {
 											statKey={key}
 											player={profile.name}
 										/>
-										<td>{pretty(key)}</td>
+										<td>
+											<Link to={statLink(category, key)}>{pretty(key)}</Link>
+										</td>
 										<td>{formatValue(category, key, entry.value)}</td>
 									</tr>
 								))}
