@@ -1,0 +1,276 @@
+/* Template UI kit. The look comes from Minecraft-CSS. The surface and text colors come from themes.css. */
+:root {
+	--pixel-btn-text: #ffffff;
+	--pixel-btn-text-hover: #ffffff;
+	--pixel-btn-text-active: #ffff55;
+	--mcx-edge: #1e1e1f;
+	--mcx-hl: rgba(255, 255, 255, 0.35);
+	--mcx-sh: rgba(0, 0, 0, 0.35);
+
+	--mcx-primary: #3c8527;
+	--mcx-primary-hover: #2a641c;
+	--mcx-secondary: #7345e5;
+	--mcx-secondary-hover: #5d2cc6;
+	--mcx-tertiary: #d0d1d4;
+	--mcx-tertiary-hover: #b1b2b5;
+	--mcx-normal: #c6c6c6;
+	--mcx-normal-hover: #218306;
+
+	--mcx-info: #17a2b8;
+	--mcx-success: #28a745;
+	--mcx-warning: #ffc107;
+	--mcx-error: #dc3545;
+}
+
+/* Layout helpers */
+.mcx-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+.mcx-stack {
+	display: grid;
+	gap: 1rem;
+	max-width: 34rem;
+	margin: 0 auto;
+}
+
+/* Button */
+.mcx-btn {
+	--bg: var(--mcx-normal);
+	--bg-hover: var(--mcx-normal-hover);
+	--fg: #4c4c4c;
+	--fg-hover: #ffffff;
+}
+.mcx-btn--primary {
+	--bg: var(--mcx-primary);
+	--bg-hover: var(--mcx-primary-hover);
+	--fg: #ffffff;
+}
+.mcx-btn--secondary {
+	--bg: var(--mcx-secondary);
+	--bg-hover: var(--mcx-secondary-hover);
+	--fg: #ffffff;
+}
+.mcx-btn--tertiary {
+	--bg: var(--mcx-tertiary);
+	--bg-hover: var(--mcx-tertiary-hover);
+	--fg: #000000;
+	--fg-hover: #000000;
+}
+/* The doubled class is on purpose. It wins over the global button rules in index.css. */
+.mcx-btn.mcx-btn {
+	min-height: 2.5rem;
+	padding: 0.4em 1.2em;
+	border: 2px solid var(--mcx-edge);
+	border-radius: 0;
+	background-color: var(--bg);
+	color: var(--fg);
+	box-shadow: inset 2px 2px 0 var(--mcx-hl), inset -2px -4px 0 var(--mcx-sh);
+	transition: none;
+}
+.mcx-btn.mcx-btn:hover:not(:disabled) {
+	background-color: var(--bg-hover);
+	color: var(--fg-hover);
+	border-color: var(--mcx-edge);
+}
+.mcx-btn.mcx-btn:active:not(:disabled) {
+	box-shadow: inset 2px 2px 0 var(--mcx-sh), inset -2px -2px 0 var(--mcx-hl);
+}
+.mcx-btn.mcx-btn:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+	border-color: var(--mcx-edge);
+}
+.mcx-btn.mcx-btn:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+/* Card. The modal uses the same parts. */
+.mcx-card {
+	border: 2px solid var(--mcx-edge);
+	background-color: var(--surface);
+	color: var(--text);
+	text-align: left;
+	box-shadow: inset 2px 2px 0 var(--mcx-hl), inset -2px -2px 0 var(--mcx-sh);
+}
+.mcx-card__head {
+	padding: 0.75rem 1rem;
+	border-bottom: 2px solid var(--border);
+	font-weight: 600;
+}
+.mcx-card__body {
+	display: grid;
+	gap: 0.75rem;
+	padding: 1rem;
+}
+.mcx-card__foot {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0.5rem;
+	padding: 0.75rem 1rem;
+	border-top: 2px solid var(--border);
+}
+
+/* Form field */
+.mcx-field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	text-align: left;
+}
+.mcx-input {
+	padding: 0.5rem 0.75rem;
+	border: 2px solid var(--mcx-edge);
+	border-radius: 0;
+	background-color: var(--bg);
+	color: var(--text);
+	font: inherit;
+	box-shadow: inset 2px 2px 0 var(--mcx-sh);
+}
+.mcx-input:focus-visible {
+	outline: none;
+	border-color: var(--accent);
+}
+.mcx-field__hint {
+	color: var(--muted);
+}
+.mcx-field__error {
+	color: var(--mcx-error);
+}
+.mcx-field--error .mcx-input {
+	border-color: var(--mcx-error);
+}
+
+/* Alert */
+.mcx-alert {
+	--tone: var(--mcx-info);
+	padding: 0.75rem 1rem;
+	border: 2px solid var(--tone);
+	border-left-width: 0.5rem;
+	background-color: color-mix(in srgb, var(--tone) 15%, var(--surface));
+	color: var(--text);
+	text-align: left;
+}
+.mcx-alert--success { --tone: var(--mcx-success); }
+.mcx-alert--warning { --tone: var(--mcx-warning); }
+.mcx-alert--error { --tone: var(--mcx-error); }
+
+/* Modal. It uses the native dialog element. */
+.mcx-modal {
+	width: min(32rem, 92vw);
+	padding: 0;
+}
+.mcx-modal::backdrop {
+	background-color: rgba(0, 0, 0, 0.6);
+}
+
+/* Pixel button. It uses a 9-slice image for the border and the background. */
+/* The doubled class is on purpose. The global button:focus rule in index.css */
+/* uses the border shorthand, and that rule removes border-image. */
+.btn-primary.btn-primary {
+
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	height: 76px;
+	padding: 12px 32px;
+
+	/* Typography */
+	font-family: "Monocraft", Minecraftia, ui-monospace, monospace;
+	font-size: 18px;
+	font-weight: 400;
+	line-height: 1;
+	letter-spacing: 0;
+	text-transform: none;
+	text-shadow: none;
+	text-decoration: none;
+	color: var(--pixel-btn-text);
+
+	/* 9-slice pixel border and background */
+
+	border-style: solid;
+	border-width: 5px 5px 10px;
+	border-image-source: var(--pixel-btn-image, url("/buttons/button.png"));
+	border-image-slice: 8 8 16 fill;
+	image-rendering: pixelated;
+
+	/* Interaction */
+	transition: transform 90ms ease-out;
+}
+
+.btn-primary.btn-primary:hover:not(:disabled),
+.btn-primary.btn-primary:focus-visible {
+	border-image-source: url("/buttons/button_highlighted.png");
+}
+
+.btn-primary.btn-primary:hover:not(:disabled) {
+	color: var(--pixel-btn-text-hover);
+	transform: translateY(-2px);
+}
+
+.btn-primary.btn-primary.btn-primary--danger:hover:not(:disabled) {
+	border-image: none;
+	background-color: #c82828;
+	border-color: #f06060 #8c1818 #6b1010 #f06060;
+	color: #ffffff;
+}
+
+.btn-primary.btn-primary:active:not(:disabled) {
+	transform: translateY(2px);
+}
+
+.btn-primary.btn-primary:focus-visible {
+	outline: 2px solid #fff;
+	outline-offset: 2px;
+}
+
+.btn-primary.btn-primary:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+/* Small sizes for tables and toolbars */
+.btn-primary.btn-primary.btn-primary--sm {
+	height: 40px;
+	padding: 0 14px;
+	gap: 6px;
+	font-size: 14px;
+	border-width: 4px 4px 8px;
+	
+}
+
+.btn-primary.btn-primary.btn-primary--xs {
+	height: 32px;
+	padding: 0 10px;
+	gap: 4px;
+	font-size: 12px;
+	border-width: 4px 4px 8px;
+}
+
+/* The column that sorts the table */
+.btn-primary.btn-primary.is-active {
+	color: var(--pixel-btn-text-active);
+}
+
+.btn-primary.btn-primary.is-active:hover,
+.btn-primary.btn-primary.is-active:focus-visible {
+	border-image-source: url("/buttons/button_highlighted.png");
+	color: var(--button-active-highlight);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.btn-primary.btn-primary {
+		transition: none;
+	}
+}
+/* A fixed slot for the sort icon. The button keeps its width in all states. */
+.sort-mark {
+	display: inline-block;
+	flex: none;
+	width: 1.25em;
+	text-align: center;
+}

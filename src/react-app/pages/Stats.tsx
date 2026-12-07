@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import Head from "../components/Head";
+import { McPixelButton } from "../components/mc-ui";
 import { Link, useSearchParams } from "react-router";
 
 type Kind = "time" | "distance" | "tenths" | "count";
@@ -59,7 +60,9 @@ function Picker({
 		<div className="lb-picker">
 			<div className="lb-picker-head">
 				<strong>{title}</strong>
-				<button onClick={onClose}>Close</button>
+				<McPixelButton size="xs" danger onClick={onClose}>
+					Close
+				</McPixelButton>
 			</div>
 			<input
 				type="search"
@@ -176,15 +179,21 @@ function Stats() {
 			<h1 className="lb-title">Leaderboard</h1>
 
 			<div className="lb-actions">
-				<button
+				<McPixelButton
+					size="sm"
 					onClick={() => setPicker({ index: null })}
 					disabled={board.columns.length >= MAX_COLUMNS}
 				>
 					Add column
-				</button>
-				<button onClick={() => updateColumns(null)} disabled={custom === null}>
+				</McPixelButton>
+				<McPixelButton
+					size="sm"
+					danger
+					onClick={() => updateColumns(null)}
+					disabled={custom === null}
+				>
 					Reset columns
-				</button>
+				</McPixelButton>
 			</div>
 
 			{picker && (
@@ -215,29 +224,37 @@ function Stats() {
 											sortKey === col.key ? (dir === "desc" ? "descending" : "ascending") : "none"
 										}
 									>
-										<button
-											className={`lb-sort${sortKey === col.key ? " active" : ""}`}
+										<McPixelButton
+											size="sm"
+											active={sortKey === col.key}
 											onClick={() => sortBy(col.key)}
 										>
-											{col.label}{" "}
-											{sortKey === col.key ? (dir === "desc" ? <i className="hn hn-angle-down"></i> : <i className="hn hn-angle-up"></i>) : "-"}
-										</button>
+											{col.label}
+											<span className="sort-mark" aria-hidden="true">
+												{sortKey === col.key ? (
+													<i className={`hn ${dir === "desc" ? "hn-angle-down" : "hn-angle-up"}`}></i>
+												) : (
+													"-"
+												)}
+											</span>
+										</McPixelButton>
 										<div className="lb-tools">
-											<button
-												className="lb-tool"
+											<McPixelButton
+												size="xs"
 												aria-label={`Change ${col.label}`}
 												onClick={() => setPicker({ index: i })}
 											>
-												[Edit]
-											</button>
+												Edit
+											</McPixelButton>
 											{board.columns.length > 1 && (
-												<button
-													className="lb-tool"
+												<McPixelButton
+													size="xs"
+													danger
 													aria-label={`Remove ${col.label}`}
 													onClick={() => remove(i)}
 												>
-													[×]
-												</button>
+													×
+												</McPixelButton>
 											)}
 										</div>
 									</th>

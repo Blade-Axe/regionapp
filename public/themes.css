@@ -1,9 +1,9 @@
 /* Default theme (dark). It defines every token. */
 :root {
 	color-scheme: dark;
-	--bg: #242424;
+	--bg: #2e2e2e;
 	--text: rgba(255, 255, 255, 0.87);
-	--surface: #242424;
+	--surface: #292929;
 	--border: #3a3a3a;
 	--accent: #ffaa00;
 	--link: #5555ff;
@@ -14,6 +14,10 @@
 	--motd-bg: #1e1e1e;
 	--motd-text: #ffffff;
 	--icon-filter: invert(1);
+	--button-active-highlight: #121212;
+	--pixel-btn-text: #fff;
+	--pixel-btn-text-active: #ffff55;
+	--pixel-btn-image: url("/buttons/button.png");
 }
 
 /* Other themes: override only the tokens that change. */
@@ -27,6 +31,9 @@
 	--button-border-hover: #aa00aa;
 	--link-hover: #000000;
 	--icon-filter: none;
+	--pixel-btn-text: #213547;
+	--pixel-btn-text-active: #6200D6;
+	--pixel-btn-image: url("/buttons/light_button.png");
 }
 
 /* Example values. Change them as you need. */
@@ -41,6 +48,9 @@
 	--link-hover: #000000;
 	--muted: #5f5f5f;
 	--icon-filter: none;
+	--pixel-btn-text: #1f3a29;
+	--pixel-btn-text-active: #002EE6;
+	--pixel-btn-image: url("/buttons/light_button.png");
 }
 :root[data-theme="underground"]{
     color-scheme: dark;
