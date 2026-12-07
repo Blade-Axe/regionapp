@@ -77,6 +77,7 @@ export async function seedDev(stub: DurableObjectStub<McStatus>): Promise<void> 
 		motd: stripCodes(motd),
 		motdHtml: legacyToHtml(motd),
 		version: "26.3",
+		days: 120,
 		players: { online: online.length, max: 20, list: online },
 	});
 }

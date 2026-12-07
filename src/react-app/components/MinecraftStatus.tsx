@@ -7,6 +7,7 @@ type Status = {
 	motd: string;
     motdHtml: string;
 	version: string;
+    days?: number;
 	players: {
         online: number;
         max: number;
@@ -53,9 +54,9 @@ function MinecraftStatus() {
 	if (!status.online) {
 		return <div className="mc-status">Server is offline.</div>;
 	}
-
 	return (
 		<div className="mc-status">
+            
 			{status.motdHtml ? (
                 <p
                     className="mc-motd"
@@ -64,6 +65,9 @@ function MinecraftStatus() {
             ) : (
                 <p className="mc-motd">{status.motd}</p>
                 
+            )}
+            {status.days !== undefined && (
+                <p>Day: {status.days.toLocaleString()}</p>
             )}
             <p>
                 Players: {status.players.online} / {status.players.max}

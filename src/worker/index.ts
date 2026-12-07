@@ -24,6 +24,7 @@ type PluginPayload = {
 	online?: boolean;
 	motd?: string;
 	version?: string;
+	days?: number;
 	max?: number;
 	players?: { name: string; uuid: string }[];
 	skins?: Record<string, string>;
@@ -90,6 +91,7 @@ app.post("/api/minecraft/update", async (c) => {
 		motd: stripCodes(motd),
 		motdHtml: legacyToHtml(motd),
 		version: String(body.version ?? ""),
+		days: Math.max(0, Math.floor(Number(body.days) || 0)),
 		players: { online: players.length, max: Number(body.max) || 0, list: players },
 	});
 	return c.body(null, 204);

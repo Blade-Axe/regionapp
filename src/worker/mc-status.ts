@@ -18,6 +18,7 @@ export type McState = {
 	motd: string;
 	motdHtml: string;
 	version: string;
+	days: number;
 	players: { online: number; max: number; list: McPlayer[] };
 };
 
@@ -26,6 +27,7 @@ export const EMPTY: McState = {
 	motd: "",
 	motdHtml: "",
 	version: "",
+	days: 0,
 	players: { online: 0, max: 0, list: [] },
 };
 
