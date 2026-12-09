@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import Head from "../components/Head";
 import { McPixelButton } from "../components/mc-ui";
 import { Link, useSearchParams } from "react-router";
+import Star from "../components/Star";
 
 type Kind = "time" | "distance" | "tenths" | "count";
 type Meta = { key: string; label: string; group: string; kind: Kind };
-type Row = { uuid: string; name: string; skin: string | null; values: number[] };
+type Row = { uuid: string; name: string; rank: number; skin: string | null; values: number[] };
 type Board = { columns: Meta[]; rows: Row[] };
 type PickerTarget = { index: number | null };
 
@@ -120,13 +121,21 @@ function Stats() {
 
 	// The sort key is a choice of the visitor. If it is not a column, use the first column.
 	const sortKey =
-		board && sort && board.columns.some((c) => c.key === sort)
-			? sort
-			: (board?.columns[0]?.key ?? null);
+		sort === "rank"
+			? "rank"
+			: board && sort && board.columns.some((c) => c.key === sort)
+				? sort
+				: (board?.columns[0]?.key ?? null);
 
 	// The browser sorts the rows. A click on a header makes no request.
 	const sortedRows = useMemo(() => {
 		if (!board || !sortKey) return [];
+		if (sortKey === "rank") {
+			const sign = dir === "asc" ? 1 : -1;
+			return [...board.rows].sort(
+				(a, b) => sign * (a.rank - b.rank) || a.name.localeCompare(b.name),
+			);
+		}
 		const index = board.columns.findIndex((c) => c.key === sortKey);
 		const sign = dir === "desc" ? 1 : -1;
 		return [...board.rows].sort(
@@ -140,17 +149,19 @@ function Stats() {
 			setDir((d) => (d === "desc" ? "asc" : "desc"));
 		} else {
 			setSort(key);
-			setDir("desc");
+			setDir(key === "rank" ? "asc" : "desc");
 		}
 	};
 
 	const updateColumns = (next: string[] | null) => {
-		if (!next || (sort && !next.includes(sort))) {
+		if (!next || (sort && sort !== "rank" && !next.includes(sort))) {
 			setSort(null);
 			setDir("desc");
 		}
 		setParams(next ? { columns: next.join(",") } : {});
 	};
+
+	const bestFirst = sortKey === "rank" ? dir === "asc" : dir === "desc";
 
 	const pick = (key: string) => {
 		if (board && picker) {
@@ -176,7 +187,7 @@ function Stats() {
 
 	return (
 		<>
-			<h1 className="lb-title">Leaderboard</h1>
+			<h1 className="lb-title">Statistics</h1>
 
 			<div className="lb-actions">
 				<McPixelButton
@@ -216,7 +227,26 @@ function Stats() {
 						<thead>
 							<tr>
 								<th>#</th>
-								<th>Player</th>
+								<th
+									aria-sort={
+										sortKey === "rank" ? (dir === "desc" ? "descending" : "ascending") : "none"
+									}
+								>
+									<McPixelButton
+										size="sm"
+										active={sortKey === "rank"}
+										onClick={() => sortBy("rank")}
+									>
+										Player
+										<span className="sort-mark" aria-hidden="true">
+											{sortKey === "rank" ? (
+												<i className={`hn ${dir === "desc" ? "hn-angle-down" : "hn-angle-up"}`}></i>
+											) : (
+												"-"
+											)}
+										</span>
+									</McPixelButton>
+								</th>
 								{board.columns.map((col, i) => (
 									<th
 										key={col.key}
@@ -264,12 +294,12 @@ function Stats() {
 						<tbody>
 							{sortedRows.map((row, index) => (
 								<tr key={row.uuid}>
-									<td>{dir === "desc" ? index + 1 : sortedRows.length - index}</td>
+									<td>{bestFirst ? index + 1 : sortedRows.length - index}</td>
 									<td>
 										<div className="lb-player">
-											<Head src={row.skin ? `/api/skin/${row.skin}` : `/api/head/${row.uuid}`} />
+											<Head src={row.skin ? `/api/skin/${row.skin}` : null} />
 											<Link to={`/user/${encodeURIComponent(row.name)}`} className="lb-name">
-												{row.name}
+												{row.name} <Star uuid={row.uuid} />
 											</Link>
 										</div>
 									</td>

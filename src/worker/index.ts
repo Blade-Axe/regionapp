@@ -186,6 +186,13 @@ app.get("/api/users/:name", (c) =>
 	}),
 );
 
+// The three best players. The page draws a star next to each of them.
+app.get("/api/top", (c) =>
+	cached(c, 60, async () =>
+		c.json({ top: await c.env.MC_STATUS.getByName("main").getTop() }),
+	),
+);
+
 // Serves a skin picture. The hash is the content, so the browser can keep it for ever.
 app.get("/api/skin/:hash", async (c) => {
 	const hash = c.req.param("hash");

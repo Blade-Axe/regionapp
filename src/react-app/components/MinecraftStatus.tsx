@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import Head from "./Head";
+import Star from "../components/Star";
 
 type Status = {
 	online: boolean;
@@ -82,7 +83,7 @@ function MinecraftStatus() {
                                     to={`/user/${encodeURIComponent(player.name)}`}
                                     className="lb-name"
                                 >
-                                    {player.name}
+                                    {player.name} <Star uuid={player.uuid} />
                                 </Link>
                             </div>
                         </li>

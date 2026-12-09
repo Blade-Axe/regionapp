@@ -11,6 +11,23 @@ import {
 	type Meta,
 } from "./metrics";
 
+export type CategoryRank = {
+	position: number; // 1 is best
+	players: number; // players in the comparison
+	held: number; // statistics this player has in the category
+	possible: number; // statistics in the category on the server
+	average: number; // average points of the held statistics, 0 to 1
+	score: number; // average x completion, 0 to 1
+};
+
+type Standing = {
+	uuid: string;
+	name: string;
+	place: number;
+	averagePosition: number;
+	categories: Record<string, CategoryRank>;
+};
+
 export type McPlayer = { name: string; uuid: string; skin: string | null };
 
 export type McState = {
@@ -42,6 +59,8 @@ export class McStatus extends DurableObject<Env> {
 	private skins = new Map<string, string>();
 		// A copy of every player row. It is cleared when a row changes.
 	private everyone: { uuid: string; name: string; flat: Flat }[] | null = null;
+	// The ranking of all players. It is cleared when a row changes.
+	private standings: Standing[] | null = null;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -138,6 +157,7 @@ export class McStatus extends DurableObject<Env> {
 			);
 
 			this.everyone = null;
+			this.standings = null;
 
 			// Remember every new statistic name. The search uses this list.
 			for (const key of Object.keys(flat)) {
@@ -178,20 +198,14 @@ export class McStatus extends DurableObject<Env> {
 	}
 
 	getLeaderboard(columns: string[]) {
-		return this.ctx.storage.sql
-			.exec<{ uuid: string; name: string; flat: string }>(
-				"SELECT uuid, name, flat FROM player_flat",
-			)
-			.toArray()
-			.map((r) => {
-				const flat = JSON.parse(r.flat) as Flat;
-				return {
-					uuid: r.uuid,
-					name: r.name,
-					values: columns.map((key) => flat[key] ?? 0),
-					skin: this.skins.get(r.uuid.replace(/-/g, "").toLowerCase()) ?? null,
-				};
-			})
+		const places = new Map(this.loadStandings().map((s) => [s.uuid, s.place]));
+		return this.loadEveryone().map((p) => ({
+			uuid: p.uuid,
+			name: p.name,
+			rank: places.get(p.uuid) ?? 0,
+			values: columns.map((key) => p.flat[key] ?? 0),
+			skin: this.skins.get(p.uuid.replace(/-/g, "").toLowerCase()) ?? null,
+		}));
 	}
 
 	// The search reads the list in memory. It does not read any database rows.
@@ -233,6 +247,105 @@ export class McStatus extends DurableObject<Env> {
 		return this.everyone;
 	}
 
+	// Builds the category ranks and the server rank for all players.
+	// The result stays in memory until a player row changes.
+	private loadStandings(): Standing[] {
+		if (this.standings) return this.standings;
+		const all = this.loadEveryone();
+		const n = all.length;
+
+		// Step 1. Group the values of each statistic. Skip zero values and totals.
+		const byKey = new Map<string, { index: number; value: number }[]>();
+		all.forEach((player, index) => {
+			for (const [key, value] of Object.entries(player.flat)) {
+				if (value <= 0 || key.startsWith("total:")) continue;
+				const list = byKey.get(key) ?? [];
+				list.push({ index, value });
+				byKey.set(key, list);
+			}
+		});
+
+		// Step 2. Give points for each statistic. Rank 1 gets 1 point.
+		const possible: Record<string, number> = {};
+		const sums: Record<string, { points: number; held: number }>[] = all.map(() => ({}));
+		for (const [key, list] of byKey) {
+			const category = key.slice(0, key.indexOf(":"));
+			possible[category] = (possible[category] ?? 0) + 1;
+			list.sort((a, b) => b.value - a.value);
+			let rank = 1;
+			list.forEach((entry, i) => {
+				if (i > 0 && entry.value < list[i - 1].value) rank = i + 1;
+				const cell = (sums[entry.index][category] ??= { points: 0, held: 0 });
+				cell.points += (n - rank + 1) / n;
+				cell.held++;
+			});
+		}
+
+		// Step 3. Make the score of each player in each category.
+		const categories = Object.keys(possible);
+		const scores = all.map((_, i) => {
+			const out: Record<string, { held: number; average: number; score: number }> = {};
+			for (const c of categories) {
+				const cell = sums[i][c];
+				out[c] = {
+					held: cell?.held ?? 0,
+					average: cell ? cell.points / cell.held : 0,
+					score: cell ? cell.points / possible[c] : 0,
+				};
+			}
+			return out;
+		});
+
+		// Step 4. Rank the players in each category. Equal scores share a position.
+		const positions: Record<string, number>[] = all.map(() => ({}));
+		for (const c of categories) {
+			const order = all.map((_, i) => i).sort((a, b) => scores[b][c].score - scores[a][c].score);
+			let rank = 1;
+			order.forEach((index, i) => {
+				if (i > 0 && scores[index][c].score < scores[order[i - 1]][c].score) rank = i + 1;
+				positions[index][c] = rank;
+			});
+		}
+
+		// Step 5. The server rank uses the average position. A tie uses the sum of scores.
+		const rows = all.map((player, i) => ({
+			uuid: player.uuid,
+			name: player.name,
+			place: 0,
+			averagePosition:
+				categories.reduce((sum, c) => sum + positions[i][c], 0) / (categories.length || 1),
+			sumScore: categories.reduce((sum, c) => sum + scores[i][c].score, 0),
+			categories: Object.fromEntries(
+				categories.map((c): [string, CategoryRank] => [
+					c,
+					{
+						position: positions[i][c],
+						players: n,
+						possible: possible[c],
+						...scores[i][c],
+					},
+				]),
+			),
+		}));
+		rows.sort(
+			(a, b) =>
+				a.averagePosition - b.averagePosition ||
+				b.sumScore - a.sumScore ||
+				a.name.localeCompare(b.name),
+		);
+		rows.forEach((row, i) => (row.place = i + 1));
+
+		this.standings = rows;
+		return rows;
+	}
+
+	// The three best players. The page uses this list to draw the stars.
+	getTop(): { uuid: string; name: string }[] {
+		return this.loadStandings()
+			.slice(0, 3)
+			.map((s) => ({ uuid: s.uuid.replace(/-/g, "").toLowerCase(), name: s.name }));
+	}
+
 	// All statistics of one player, each with its rank among all players.
 	getProfile(name: string) {
 		const all = this.loadEveryone();
@@ -240,7 +353,7 @@ export class McStatus extends DurableObject<Env> {
 		const me = all.find((p) => p.name.toLowerCase() === lower);
 		if (!me) return null;
 
-		type Above = { name: string; value: number } | null;
+		type Above = { name: string; value: number; uuid: string; skin: string | null } | null;
 		const stats: Record<
 			string,
 			Record<string, { value: number; rank: number; above: Above }>
@@ -254,7 +367,12 @@ export class McStatus extends DurableObject<Env> {
 				if (theirs > value) {
 					rank++;
 					if (!above || theirs < above.value) {
-						above = { name: other.name, value: theirs };
+						above = {
+							name: other.name,
+							value: theirs,
+							uuid: other.uuid,
+							skin: this.skins.get(other.uuid.replace(/-/g, "").toLowerCase()) ?? null,
+						};
 					}
 				}
 			}
@@ -263,11 +381,21 @@ export class McStatus extends DurableObject<Env> {
 			(stats[category] ??= {})[key.slice(cut + 1)] = { value, rank, above };
 		}
 
+		const standing = this.loadStandings().find((s) => s.uuid === me.uuid);
+
 		return {
 			uuid: me.uuid,
 			name: me.name,
 			skin: this.skins.get(me.uuid.replace(/-/g, "").toLowerCase()) ?? null,
 			stats,
+			ranking: standing
+				? {
+						place: standing.place,
+						players: all.length,
+						averagePosition: standing.averagePosition,
+						categories: standing.categories,
+					}
+				: null,
 		};
 	}
 

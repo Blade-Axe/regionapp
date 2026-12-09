@@ -442,3 +442,26 @@
 	border: 1px solid var(--accent);
 	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
+
+.star-gold {
+	color: #ffd700;
+}
+.star-silver {
+	color: #c0c0c0;
+}
+.star-bronze {
+	color: #cd7f32;
+}
+.lb-title .star {
+	margin-left: 0.5rem;
+}
+.server-rank {
+	font-size: 1.25em;
+}
+.star {
+	display: inline-flex;
+	align-items: center;
+}
+.rank-pop .lb-player {
+	margin: 0.25rem 0;
+}

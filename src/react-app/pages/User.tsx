@@ -1,17 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import Head from "../components/Head";
+import Star from "../components/Star";
 
 type Entry = {
 	value: number;
 	rank: number;
-	above: { name: string; value: number } | null;
+	above: { name: string; value: number; uuid: string; skin: string | null } | null;
+};
+type CategoryRank = {
+	position: number;
+	players: number;
+	held: number;
+	possible: number;
+	average: number;
+	score: number;
+};
+type Ranking = {
+	place: number;
+	players: number;
+	averagePosition: number;
+	categories: Record<string, CategoryRank>;
 };
 type Profile = {
 	uuid: string;
 	name: string;
 	skin: string | null;
 	stats: Record<string, Record<string, Entry>>;
+	ranking: Ranking | null; // new line
 };
 
 const CATEGORY_NAMES: Record<string, string> = {
@@ -107,10 +123,11 @@ function Rank({
 				<div className="rank-pop" role="tooltip">
 					{entry.above ? (
 						<>
-							<div>
-								Above {player}:{" "}
-								<Link to={`/user/${encodeURIComponent(entry.above.name)}`}>
-									{entry.above.name}
+							<div>Above {player}:</div>
+							<div className="lb-player">
+								<Head src={entry.above.skin ? `/api/skin/${entry.above.skin}` : null} />
+								<Link to={`/user/${encodeURIComponent(entry.above.name)}`} className="lb-name">
+									{entry.above.name} <Star uuid={entry.above.uuid} />
 								</Link>
 							</div>
 							<div>
@@ -181,14 +198,24 @@ function User() {
 	return (
 		<>
 			<div className="lb-player" style={{ justifyContent: "center" }}>
-				<Head
-					src={profile.skin ? `/api/skin/${profile.skin}` : `/api/head/${profile.uuid}`}
-				/>
-				<h1 className="lb-title">{profile.name}</h1>
+				<Head src={profile.skin ? `/api/skin/${profile.skin}` : null} />
+				<h1 className="lb-title">
+					{profile.name}
+					<Star uuid={profile.uuid} />
+				</h1>
 			</div>
 			<p>
 				<Link to="/stats">Back to the leaderboard</Link>
 			</p>
+			{profile.ranking && (
+				<p className="server-rank">
+					Server rank: #{profile.ranking.place} of {profile.ranking.players}
+					<span className="lb-group">
+						{" "}
+						(average category position {profile.ranking.averagePosition.toFixed(1)})
+					</span>
+				</p>
+			)}
 
             <div className="user-sort">
 				<button
@@ -211,10 +238,18 @@ function User() {
 						? ([, a], [, b]) => a.rank - b.rank || b.value - a.value
 						: ([, a], [, b]) => b.value - a.value,
 				);
+				const rank = profile.ranking?.categories[category];
 				return (
 					<details key={category} open={ORDER.includes(category)}>
 						<summary>
 							{CATEGORY_NAMES[category] ?? pretty(category)} ({entries.length})
+							{rank && (
+								<span className="lb-group">
+									{" "}
+									| Rank #{rank.position} of {rank.players} | {rank.held} of {rank.possible} stats (
+									{Math.round((rank.held / rank.possible) * 100)}%) | Score {Math.round(rank.score * 100)}
+								</span>
+							)}
 						</summary>
 						<table className="lb user-table">
 							<tbody>
