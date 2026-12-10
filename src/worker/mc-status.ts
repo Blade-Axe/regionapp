@@ -57,6 +57,8 @@ export class McStatus extends DurableObject<Env> {
 	// A cold start reads 2 rows. The old code read one row for every statistic name.
 	private catalog = new Set<string>();
 	private skins = new Map<string, string>();
+	// Players who are not on the whitelist. Stored as ONE value.
+	private unlisted = new Set<string>();
 		// A copy of every player row. It is cleared when a row changes.
 	private everyone: { uuid: string; name: string; flat: Flat }[] | null = null;
 	// The ranking of all players. It is cleared when a row changes.
@@ -75,9 +77,10 @@ export class McStatus extends DurableObject<Env> {
 		`);
 
 		ctx.blockConcurrencyWhile(async () => {
-			const [catalog, skins] = await Promise.all([
+			const [catalog, skins, unlisted] = await Promise.all([
 				ctx.storage.get<string[]>("catalog"),
 				ctx.storage.get<Record<string, string>>("skins"),
+				ctx.storage.get<string[]>("unlisted"),
 			]);
 			if (catalog === undefined && skins === undefined) {
 				await this.migrate();
@@ -85,6 +88,7 @@ export class McStatus extends DurableObject<Env> {
 			}
 			this.catalog = new Set(catalog ?? []);
 			this.skins = new Map(Object.entries(skins ?? {}));
+			this.unlisted = new Set(unlisted ?? []);
 		});
 	}
 
@@ -192,6 +196,26 @@ export class McStatus extends DurableObject<Env> {
 		}
 	}
 
+	// Remembers who is not on the whitelist. It writes only when something changed.
+	async saveWhitelist(
+		entries: { uuid: string; whitelisted: boolean }[],
+	): Promise<void> {
+		let changed = false;
+		for (const { uuid, whitelisted } of entries) {
+			const id = uuid.replace(/-/g, "").toLowerCase();
+			if (whitelisted && this.unlisted.delete(id)) changed = true;
+			if (!whitelisted && !this.unlisted.has(id)) {
+				this.unlisted.add(id);
+				changed = true;
+			}
+		}
+		if (changed) {
+			this.everyone = null;
+			this.standings = null;
+			await this.ctx.storage.put("unlisted", [...this.unlisted]);
+		}
+	}
+
 	// Returns the players of this list that have no stored skin.
 	missingSkins(uuids: string[]): string[] {
 		return uuids.filter((u) => !this.skins.has(u.replace(/-/g, "").toLowerCase()));
@@ -205,6 +229,7 @@ export class McStatus extends DurableObject<Env> {
 			rank: places.get(p.uuid) ?? 0,
 			values: columns.map((key) => p.flat[key] ?? 0),
 			skin: this.skins.get(p.uuid.replace(/-/g, "").toLowerCase()) ?? null,
+			whitelisted: !this.unlisted.has(p.uuid.replace(/-/g, "").toLowerCase()),
 		}));
 	}
 
@@ -251,7 +276,9 @@ export class McStatus extends DurableObject<Env> {
 	// The result stays in memory until a player row changes.
 	private loadStandings(): Standing[] {
 		if (this.standings) return this.standings;
-		const all = this.loadEveryone();
+		const all = this.loadEveryone().filter(
+			(p) => !this.unlisted.has(p.uuid.replace(/-/g, "").toLowerCase()),
+		);
 		const n = all.length;
 
 		// Step 1. Group the values of each statistic. Skip zero values and totals.
@@ -352,6 +379,10 @@ export class McStatus extends DurableObject<Env> {
 		const lower = name.toLowerCase();
 		const me = all.find((p) => p.name.toLowerCase() === lower);
 		if (!me) return null;
+		// Players who are not whitelisted do not count in any rank.
+		const ranked = all.filter(
+			(p) => !this.unlisted.has(p.uuid.replace(/-/g, "").toLowerCase()),
+		);
 
 		type Above = { name: string; value: number; uuid: string; skin: string | null } | null;
 		const stats: Record<
@@ -362,7 +393,7 @@ export class McStatus extends DurableObject<Env> {
 			let rank = 1;
 			// The nearest player above is the one with the lowest value that is still higher.
 			let above: Above = null;
-			for (const other of all) {
+			for (const other of ranked) {
 				const theirs = other.flat[key] ?? 0;
 				if (theirs > value) {
 					rank++;
@@ -381,7 +412,8 @@ export class McStatus extends DurableObject<Env> {
 			(stats[category] ??= {})[key.slice(cut + 1)] = { value, rank, above };
 		}
 
-		const standing = this.loadStandings().find((s) => s.uuid === me.uuid);
+		const standings = this.loadStandings();
+		const standing = standings.find((s) => s.uuid === me.uuid);
 
 		return {
 			uuid: me.uuid,
@@ -391,11 +423,12 @@ export class McStatus extends DurableObject<Env> {
 			ranking: standing
 				? {
 						place: standing.place,
-						players: all.length,
+						players: standings.length,
 						averagePosition: standing.averagePosition,
 						categories: standing.categories,
 					}
 				: null,
+			whitelisted: !this.unlisted.has(me.uuid.replace(/-/g, "").toLowerCase()),
 		};
 	}
 

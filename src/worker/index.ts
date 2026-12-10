@@ -102,13 +102,16 @@ app.post("/api/stats/update", async (c) => {
 		return c.text("Unauthorized", 401);
 	}
 	const body = await c.req.json<{
-		players?: { uuid: string; name: string; stats: string }[];
+		players?: { uuid: string; name: string; stats: string; whitelisted?: boolean }[];
 	}>();
 	const rows = (body.players ?? [])
 		.filter((p) => /^[0-9a-f-]{36}$/i.test(p.uuid))
 		.slice(0, 50);
 	const stub = c.env.MC_STATUS.getByName("main");
 	await stub.savePlayers(rows);
+	await stub.saveWhitelist(
+		rows.map((r) => ({ uuid: r.uuid, whitelisted: r.whitelisted !== false })),
+	);
 	// The plugin looks up the skins that are missing.
 	return c.json({ missing: await stub.missingSkins(rows.map((r) => r.uuid)) });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-function Head({ src }: { src: string | null }) {
+function Head({ src, grey = false }: { src: string | null; grey?: boolean }) {
 	const ref = useRef<HTMLCanvasElement>(null);
 
 	useEffect(() => {
@@ -22,7 +22,15 @@ function Head({ src }: { src: string | null }) {
 		};
 	}, [src]);
 
-	return <canvas ref={ref} className="head" width={8} height={8} aria-hidden="true" />;
+		return (
+		<canvas
+			ref={ref}
+			className={grey ? "head grey" : "head"}
+			width={8}
+			height={8}
+			aria-hidden="true"
+		/>
+	);
 }
 
 export default Head;

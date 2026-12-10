@@ -28,6 +28,7 @@ type Profile = {
 	skin: string | null;
 	stats: Record<string, Record<string, Entry>>;
 	ranking: Ranking | null; // new line
+	whitelisted: boolean;
 };
 
 const CATEGORY_NAMES: Record<string, string> = {
@@ -153,6 +154,7 @@ function User() {
 	const [profile, setProfile] = useState<Profile | null>(null);
 	const [status, setStatus] = useState<"loading" | "ok" | "missing" | "error">("loading");
     const [sortMode, setSortMode] = useState<"value" | "rank">("value");
+	const [showStats, setShowStats] = useState(false);
 
 	useEffect(() => {
 		if (!name) return;
@@ -198,7 +200,10 @@ function User() {
 	return (
 		<>
 			<div className="lb-player" style={{ justifyContent: "center" }}>
-				<Head src={profile.skin ? `/api/skin/${profile.skin}` : null} />
+				<Head
+					src={profile.skin ? `/api/skin/${profile.skin}` : null}
+					grey={!profile.whitelisted}
+				/>
 				<h1 className="lb-title">
 					{profile.name}
 					<Star uuid={profile.uuid} />
@@ -207,6 +212,14 @@ function User() {
 			<p>
 				<Link to="/stats">Back to the leaderboard</Link>
 			</p>
+			{!profile.whitelisted && (
+				<p className="lb-note">
+					This player is not whitelisted.{" "}
+					<button onClick={() => setShowStats((s) => !s)}>
+						{showStats ? "Hide stats" : "Show stats"}
+					</button>
+				</p>
+			)}
 			{profile.ranking && (
 				<p className="server-rank">
 					Server rank: #{profile.ranking.place} of {profile.ranking.players}
@@ -232,7 +245,7 @@ function User() {
 				</button>
 			</div>
 
-		    {categories.map((category) => {
+		    {(profile.whitelisted || showStats) && categories.map((category) => {
 				const entries = Object.entries(profile.stats[category]).sort(
 					sortMode === "rank"
 						? ([, a], [, b]) => a.rank - b.rank || b.value - a.value
@@ -251,7 +264,7 @@ function User() {
 								</span>
 							)}
 						</summary>
-						<table className="lb user-table">
+						<table className={`lb user-table${profile.whitelisted ? "" : " struck"}`}>
 							<tbody>
 								{entries.map(([key, entry]) => (
 									<tr key={key}>

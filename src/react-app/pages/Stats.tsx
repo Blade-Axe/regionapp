@@ -6,7 +6,14 @@ import Star from "../components/Star";
 
 type Kind = "time" | "distance" | "tenths" | "count";
 type Meta = { key: string; label: string; group: string; kind: Kind };
-type Row = { uuid: string; name: string; rank: number; skin: string | null; values: number[] };
+type Row = {
+	uuid: string;
+	name: string;
+	rank: number;
+	skin: string | null;
+	whitelisted: boolean;
+	values: number[];
+};
 type Board = { columns: Meta[]; rows: Row[] };
 type PickerTarget = { index: number | null };
 
@@ -102,6 +109,7 @@ function Stats() {
 	const [board, setBoard] = useState<Board | null>(null);
 	const [error, setError] = useState(false);
 	const [picker, setPicker] = useState<PickerTarget | null>(null);
+	const [showUnlisted, setShowUnlisted] = useState(false);
 
 	useEffect(() => {
 		const params = new URLSearchParams();
@@ -132,9 +140,12 @@ function Stats() {
 		if (!board || !sortKey) return [];
 		if (sortKey === "rank") {
 			const sign = dir === "asc" ? 1 : -1;
-			return [...board.rows].sort(
-				(a, b) => sign * (a.rank - b.rank) || a.name.localeCompare(b.name),
-			);
+			return [...board.rows].sort((a, b) => {
+				if (a.rank === 0 && b.rank === 0) return a.name.localeCompare(b.name);
+				if (a.rank === 0) return 1;
+				if (b.rank === 0) return -1;
+				return sign * (a.rank - b.rank) || a.name.localeCompare(b.name);
+			});
 		}
 		const index = board.columns.findIndex((c) => c.key === sortKey);
 		const sign = dir === "desc" ? 1 : -1;
@@ -162,6 +173,24 @@ function Stats() {
 	};
 
 	const bestFirst = sortKey === "rank" ? dir === "asc" : dir === "desc";
+	const listedCount = sortedRows.filter((r) => r.whitelisted).length;
+
+	const listedRanks = useMemo(() => {
+		const map = new Map<string, number>();
+		let rank = 0;
+		for (const row of sortedRows) {
+			if (row.whitelisted) {
+				rank++;
+				map.set(row.uuid, bestFirst ? rank : listedCount - rank + 1);
+			}
+		}
+		return map;
+	}, [sortedRows, bestFirst, listedCount]);
+
+	const visibleRows = useMemo(
+		() => (showUnlisted ? sortedRows : sortedRows.filter((r) => r.whitelisted)),
+		[sortedRows, showUnlisted],
+	);
 
 	const pick = (key: string) => {
 		if (board && picker) {
@@ -205,6 +234,37 @@ function Stats() {
 				>
 					Reset columns
 				</McPixelButton>
+				{board.rows.some((r) => !r.whitelisted) && (
+					<McPixelButton
+						size="sm"
+						danger
+						active={showUnlisted}
+						onClick={() => setShowUnlisted((s) => !s)}
+					>
+						<span className="lb-toggle-btn">
+							<i
+								className={`hn ${showUnlisted ? "hn-eye-cross" : "hn-eye"} lb-toggle-icon`}
+								aria-hidden="true"
+							></i>
+							<span>
+								<span className="lb-toggle-word">
+									<span
+										className={showUnlisted ? "is-hidden" : undefined}
+										aria-hidden={showUnlisted}
+									>
+										Show
+									</span>
+									<span
+										className={showUnlisted ? undefined : "is-hidden"}
+										aria-hidden={!showUnlisted}
+									>
+										Hide
+									</span>
+								</span>
+							</span>
+						</span>
+					</McPixelButton>
+				)}
 			</div>
 
 			{picker && (
@@ -219,8 +279,10 @@ function Stats() {
 				/>
 			)}
 
-			{board.rows.length === 0 ? (
+{board.rows.length === 0 ? (
 				<p>No player data yet.</p>
+			) : visibleRows.length === 0 ? (
+				<p>No whitelisted player data yet.</p>
 			) : (
 				<div className="lb-wrap">
 					<table className="lb">
@@ -292,22 +354,28 @@ function Stats() {
 							</tr>
 						</thead>
 						<tbody>
-							{sortedRows.map((row, index) => (
-								<tr key={row.uuid}>
-									<td>{bestFirst ? index + 1 : sortedRows.length - index}</td>
+							{visibleRows.map((row) => (
+								<tr key={row.uuid} className={row.whitelisted ? undefined : "lb-unlisted"}>
+									<td>{row.whitelisted ? listedRanks.get(row.uuid) : "-"}</td>
 									<td>
 										<div className="lb-player">
-											<Head src={row.skin ? `/api/skin/${row.skin}` : null} />
+											<Head
+												src={row.skin ? `/api/skin/${row.skin}` : null}
+												grey={!row.whitelisted}
+											/>
 											<Link to={`/user/${encodeURIComponent(row.name)}`} className="lb-name">
 												{row.name} <Star uuid={row.uuid} />
 											</Link>
 										</div>
 									</td>
-									{row.values.map((value, i) => (
-										<td key={board.columns[i].key}>
-											{formatMetric(board.columns[i].kind, value)}
-										</td>
-									))}
+									{row.values.map((value, i) => {
+										const text = formatMetric(board.columns[i].kind, value);
+										return (
+											<td key={board.columns[i].key}>
+												{row.whitelisted ? text : <s>{text}</s>}
+											</td>
+										);
+									})}
 								</tr>
 							))}
 						</tbody>

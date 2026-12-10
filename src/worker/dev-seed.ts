@@ -80,4 +80,8 @@ export async function seedDev(stub: DurableObjectStub<McStatus>): Promise<void> 
 		days: 120,
 		players: { online: online.length, max: 20, list: online },
 	});
+
+	await stub.saveWhitelist(
+		PLAYERS.map((p, i) => ({ uuid: p.uuid, whitelisted: i !== 5 && i !== 9 })),
+	);
 }

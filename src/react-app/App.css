@@ -465,3 +465,47 @@
 .rank-pop .lb-player {
 	margin: 0.25rem 0;
 }
+.head.grey {
+	filter: grayscale(1);
+}
+
+.lb-unlisted td {
+	color: var(--muted);
+}
+
+.struck td {
+	text-decoration: line-through;
+}
+
+.lb-note {
+	color: var(--muted);
+}
+.lb-toggle-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45em;
+}
+
+.lb-toggle-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.1em;
+	height: 0.85em;
+	font-size: 1.4em;
+	line-height: 1;
+	flex-shrink: 0;
+}
+
+.lb-toggle-word {
+	display: inline-grid;
+	text-align: center;
+}
+
+.lb-toggle-word > span {
+	grid-area: 1 / 1;
+}
+
+.lb-toggle-word > .is-hidden {
+	visibility: hidden;
+}
