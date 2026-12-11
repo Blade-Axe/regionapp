@@ -63,6 +63,8 @@ export class McStatus extends DurableObject<Env> {
 	private everyone: { uuid: string; name: string; flat: Flat }[] | null = null;
 	// The ranking of all players. It is cleared when a row changes.
 	private standings: Standing[] | null = null;
+	// The last day count that the plugin sent. It stays when the server is offline.
+	private lastDays = 0;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -77,18 +79,20 @@ export class McStatus extends DurableObject<Env> {
 		`);
 
 		ctx.blockConcurrencyWhile(async () => {
-			const [catalog, skins, unlisted] = await Promise.all([
-				ctx.storage.get<string[]>("catalog"),
-				ctx.storage.get<Record<string, string>>("skins"),
-				ctx.storage.get<string[]>("unlisted"),
-			]);
-			if (catalog === undefined && skins === undefined) {
-				await this.migrate();
-				return;
-			}
-			this.catalog = new Set(catalog ?? []);
-			this.skins = new Map(Object.entries(skins ?? {}));
-			this.unlisted = new Set(unlisted ?? []);
+			const [catalog, skins, unlisted, lastDays] = await Promise.all([
+			ctx.storage.get<string[]>("catalog"),
+			ctx.storage.get<Record<string, string>>("skins"),
+			ctx.storage.get<string[]>("unlisted"),
+			ctx.storage.get<number>("lastDays"),
+		]);
+		if (catalog === undefined && skins === undefined) {
+			await this.migrate();
+			return;
+		}
+		this.catalog = new Set(catalog ?? []);
+		this.skins = new Map(Object.entries(skins ?? {}));
+		this.unlisted = new Set(unlisted ?? []);
+		this.lastDays = lastDays ?? 0;
 		});
 	}
 
@@ -373,6 +377,29 @@ export class McStatus extends DurableObject<Env> {
 			.map((s) => ({ uuid: s.uuid.replace(/-/g, "").toLowerCase(), name: s.name }));
 	}
 
+	// Adds up the statistics of all players, also the players who are not whitelisted.
+	getServerTotals() {
+		const KEYS = [
+			"custom:play_time",
+			"custom:deaths",
+			"custom:mob_kills",
+			"custom:player_kills",
+			"total:distance",
+			"total:mined",
+			"total:crafted",
+			"total:used",
+			"total:broken",
+			"total:picked_up",
+			"total:killed_by",
+		];
+		const players = this.loadEveryone();
+		const totals: Record<string, number> = {};
+		for (const key of KEYS) {
+			totals[key] = players.reduce((sum, p) => sum + (p.flat[key] ?? 0), 0);
+		}
+		return { players: players.length, days: this.lastDays, totals };
+	}
+
 	// All statistics of one player, each with its rank among all players.
 	getProfile(name: string) {
 		const all = this.loadEveryone();
@@ -447,6 +474,10 @@ export class McStatus extends DurableObject<Env> {
 				})),
 			},
 		};
+		if (next.online && next.days > 0 && next.days !== this.lastDays) {
+			this.lastDays = next.days;
+			await this.ctx.storage.put("lastDays", next.days);
+		}
 
 		const prev = await this.getState();
 		// Write and send only when something changed. A heartbeat changes nothing.

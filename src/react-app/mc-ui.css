@@ -271,3 +271,139 @@
 	width: 1.25em;
 	text-align: center;
 }
+
+/* Panel. It uses the same 9-slice image as the pixel button. */
+.mc-panel {
+	box-sizing: border-box;
+	margin: 0;
+	padding: 8px 16px 12px;
+	border-style: solid;
+	border-width: 5px 5px 10px;
+	border-image-source: var(--pixel-btn-image, url("/buttons/button.png"));
+	border-image-slice: 8 8 16 fill;
+	image-rendering: pixelated;
+	color: var(--pixel-btn-text);
+	text-align: center;
+}
+
+.about-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+	gap: 1rem;
+	margin: 1.5rem 0;
+}
+
+.about-wide {
+	margin: 1.5rem 0;
+}
+
+.about-big {
+	font-size: 1.3em;
+	line-height: 1.3;
+}
+
+.about-label {
+	margin-top: 10px;
+	justify-content: center;
+	text-align: center;
+	font-size: 0.8em;
+	opacity: 0.8;
+}
+
+.about-section {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 1rem;
+	align-items: center;
+	margin: 1.5rem 0;
+}
+
+.about-section:nth-of-type(even) .about-media {
+	order: 2;
+}
+
+.about-text {
+	text-align: left;
+}
+
+.about-media img {
+	display: block;
+	width: 100%;
+	aspect-ratio: 1920 / 1080;
+	object-fit: cover;
+	image-rendering: auto;
+}
+
+@media (max-width: 640px) {
+	.about-section {
+		grid-template-columns: 1fr;
+	}
+	.about-section:nth-of-type(even) .about-media {
+		order: 0;
+	}
+}
+
+.about-frame {
+	position: relative;
+}
+
+.about-caption {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	padding: 0.4rem 0.75rem;
+	font-size: 0.65em;
+	text-align: left;
+	color: #ffffff;
+	background-color: rgba(0, 0, 0, 0.6);
+}
+.about-media,
+.about-text {
+	min-width: 0;
+}
+/* More room at the bottom. The border at the bottom of the panel is thick. */
+.about-media {
+	padding: 16px 16px 24px;
+}
+
+.about-frame {
+	overflow: hidden;
+}
+
+/* The box sets the shape. The image fills the box and is cut to fit. */
+.about-shot {
+	position: relative;
+	aspect-ratio: 1920 / 1000;
+	overflow: hidden;
+}
+
+.about-shot img {
+	position: absolute;
+	inset: 0;
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	image-rendering: auto;
+}
+
+.about-empty {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 100%;
+	box-sizing: border-box;
+	border: 2px dashed var(--pixel-btn-text);
+	opacity: 0.6;
+}
+
+/* The caption is a strip under the image. It has the same width as the image. */
+.about-caption {
+	padding: 0.4rem 0.75rem;
+	font-size: 0.65em;
+	text-align: left;
+	color: #ffffff;
+	background-color: rgba(0, 0, 0, 0.6);
+}

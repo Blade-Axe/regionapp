@@ -214,4 +214,10 @@ app.get("/api/skin/:hash", async (c) => {
 	});
 });
 
+app.get("/api/about", (c) =>
+	cached(c, 300, async () =>
+		c.json(await c.env.MC_STATUS.getByName("main").getServerTotals()),
+	),
+);
+
 export default app;
