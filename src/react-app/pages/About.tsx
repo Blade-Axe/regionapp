@@ -120,7 +120,7 @@ function About() {
 				<div className="mc-panel">
 					<div className="about-label">Time since creation</div>
 					<div className="about-big">
-						{elapsed.days.toLocaleString()} days {pad(elapsed.hours)}:{pad(elapsed.minutes)}:
+						{elapsed.days.toLocaleString()} days and {pad(elapsed.hours)}:{pad(elapsed.minutes)}:
 						{pad(elapsed.seconds)}
 					</div>
 				</div>
@@ -130,7 +130,7 @@ function About() {
 						{isBirthday ? "Happy birthday!" : `Birthday ${birthday.turns} in`}
 					</div>
 					<div className="about-big">
-						{left.days} days {pad(left.hours)}:{pad(left.minutes)}:{pad(left.seconds)}
+						{left.days} days and {pad(left.hours)}:{pad(left.minutes)}:{pad(left.seconds)}
 					</div>
 				</div>
 			</div>
