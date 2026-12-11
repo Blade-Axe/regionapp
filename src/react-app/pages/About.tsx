@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTitle } from "../hooks/useTitle";
 
 type Totals = { players: number; days: number; totals: Record<string, number> };
 
@@ -79,6 +80,7 @@ function nextBirthday(now: number) {
 }
 
 function About() {
+	useTitle("The Region - About");
 	const now = useNow();
 	const [data, setData] = useState<Totals | null>(null);
 	const [error, setError] = useState(false);
@@ -104,7 +106,7 @@ function About() {
 
 	return (
 		<>
-			<h1 className="lb-title">About The Region</h1>
+			<h1 className="lb-title">About</h1>
 			<p className="lb-note">
 				Est. Thursday April 20th 16:26:54 BST 2023
 			</p>

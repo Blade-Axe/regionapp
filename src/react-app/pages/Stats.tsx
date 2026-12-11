@@ -3,6 +3,7 @@ import Head from "../components/Head";
 import { McPixelButton } from "../components/mc-ui";
 import { Link, useSearchParams } from "react-router";
 import Star from "../components/Star";
+import { useTitle } from "../hooks/useTitle";
 
 type Kind = "time" | "distance" | "tenths" | "count";
 type Meta = { key: string; label: string; group: string; kind: Kind };
@@ -100,6 +101,7 @@ function Picker({
 }
 
 function Stats() {
+	useTitle("The Region - Stats");
 	const [params, setParams] = useSearchParams();
 	const raw = params.get("columns");
 	// The array stays the same until the URL text changes. The fetch effect needs this.

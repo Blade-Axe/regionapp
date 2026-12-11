@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import Head from "../components/Head";
 import Star from "../components/Star";
+import { useTitle } from "../hooks/useTitle";
 
 type Entry = {
 	value: number;
@@ -155,6 +156,16 @@ function User() {
 	const [status, setStatus] = useState<"loading" | "ok" | "missing" | "error">("loading");
     const [sortMode, setSortMode] = useState<"value" | "rank">("value");
 	const [showStats, setShowStats] = useState(false);
+
+	useTitle(
+		status === "ok" && profile && profile.name.toLowerCase() === name?.toLowerCase()
+			? `The Region - ${profile.name}`
+			: status === "missing"
+				? "The Region - Player not found"
+				: name
+					? `The Region - ${name}`
+					: "The Region",
+	);
 
 	useEffect(() => {
 		if (!name) return;
