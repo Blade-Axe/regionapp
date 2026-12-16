@@ -21,6 +21,7 @@ app.use("/api/*", async (c, next) => {
 });
 
 type PluginPayload = {
+	heartbeat?: boolean;
 	online?: boolean;
 	motd?: string;
 	version?: string;
@@ -29,6 +30,14 @@ type PluginPayload = {
 	players?: { name: string; uuid: string }[];
 	skins?: Record<string, string>;
 };
+
+async function readJsonBody<T>(c: Context<{ Bindings: Env }>): Promise<T> {
+	if (c.req.header("Content-Encoding")?.toLowerCase() === "gzip" && c.req.raw.body) {
+		const decompressed = c.req.raw.body.pipeThrough(new DecompressionStream("gzip"));
+		return new Response(decompressed).json<T>();
+	}
+	return c.req.json<T>();
+}
 
 // Keeps an answer in the cache of Cloudflare. The Durable Object does not run on a hit.
 async function cached(
@@ -68,8 +77,12 @@ app.post("/api/minecraft/update", async (c) => {
 	if (!c.env.MC_SECRET || c.req.header("Authorization") !== `Bearer ${c.env.MC_SECRET}`) {
         return c.text("Unauthorized", 401);
     }
-	const body = await c.req.json<PluginPayload>();
+	const body = await readJsonBody<PluginPayload>(c);
 	const stub = c.env.MC_STATUS.getByName("main");
+
+	if (body.heartbeat) {
+		return (await stub.heartbeat()) ? c.body(null, 204) : c.body(null, 205);
+	}
 
 	const skins = parseSkins(body.skins);
 	if (Object.keys(skins).length > 0) await stub.saveSkins(skins);
@@ -101,19 +114,20 @@ app.post("/api/stats/update", async (c) => {
 	if (!c.env.MC_SECRET || c.req.header("Authorization") !== `Bearer ${c.env.MC_SECRET}`) {
 		return c.text("Unauthorized", 401);
 	}
-	const body = await c.req.json<{
-		players?: { uuid: string; name: string; stats: string; whitelisted?: boolean }[];
-	}>();
+	const body = await readJsonBody<{
+		players?: {
+			uuid: string;
+			name?: string;
+			stats?: string | { stats?: Record<string, Record<string, number>> };
+			whitelisted?: boolean;
+			advancements?: string | Record<string, unknown>;
+		}[];
+	}>(c);
 	const rows = (body.players ?? [])
 		.filter((p) => /^[0-9a-f-]{36}$/i.test(p.uuid))
 		.slice(0, 50);
-	const stub = c.env.MC_STATUS.getByName("main");
-	await stub.savePlayers(rows);
-	await stub.saveWhitelist(
-		rows.map((r) => ({ uuid: r.uuid, whitelisted: r.whitelisted !== false })),
-	);
-	// The plugin looks up the skins that are missing.
-	return c.json({ missing: await stub.missingSkins(rows.map((r) => r.uuid)) });
+	const missing = await c.env.MC_STATUS.getByName("main").ingestStats(rows);
+	return c.json({ missing });
 });
 
 app.post("/api/skins/update", async (c) => {
@@ -173,11 +187,13 @@ app.get("/api/stats/search", (c) =>
 	),
 );
 
-app.get("/api/players/:uuid", async (c) => {
+app.get("/api/players/:uuid", (c) => {
 	const uuid = c.req.param("uuid");
 	if (!/^[0-9a-f-]{36}$/i.test(uuid)) return c.json({ error: "Bad id" }, 400);
-	const player = await c.env.MC_STATUS.getByName("main").getPlayer(uuid);
-	return player ? c.json(player) : c.json({ error: "Not found" }, 404);
+	return cached(c, 60, async () => {
+		const player = await c.env.MC_STATUS.getByName("main").getPlayer(uuid);
+		return player ? c.json(player) : c.json({ error: "Not found" }, 404);
+	});
 });
 
 app.get("/api/users/:name", (c) =>

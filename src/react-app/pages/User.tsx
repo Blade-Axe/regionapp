@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import Head from "../components/Head";
 import Star from "../components/Star";
 import { useTitle } from "../hooks/useTitle";
+import Advancements, { type AdvProfile } from "../components/Advancements";
 
 type Entry = {
 	value: number;
@@ -30,6 +31,7 @@ type Profile = {
 	stats: Record<string, Record<string, Entry>>;
 	ranking: Ranking | null; // new line
 	whitelisted: boolean;
+	advancements: AdvProfile["advancements"];
 };
 
 const CATEGORY_NAMES: Record<string, string> = {
@@ -240,6 +242,8 @@ function User() {
 					</span>
 				</p>
 			)}
+
+			{(profile.whitelisted || showStats) && <Advancements profile={profile} />}
 
             <div className="user-sort">
 				<button

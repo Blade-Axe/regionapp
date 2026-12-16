@@ -214,12 +214,31 @@ export function describe(key: string): Meta {
 
 // Turns the nested file of the game into one flat list. Keys look like
 // "mined:diamond_ore" or "custom:play_time". Totals start with "total:".
+const TOTAL_CATEGORIES = new Set(TOTALS.map(([c]) => c));
+
 export function flatten(groups: Groups): Flat {
 	const flat: Flat = {};
-	for (const [category, entries] of Object.entries(groups)) {
-		for (const [id, value] of Object.entries(entries)) {
-			if (typeof value === "number") {
-				flat[`${strip(category)}:${strip(id)}`] = value;
+	let totalDistance = 0;
+	const categoryTotals: Record<string, number> = {};
+
+	for (const [rawCategory, entries] of Object.entries(groups)) {
+		const category = strip(rawCategory);
+		const trackTotal = TOTAL_CATEGORIES.has(category);
+		for (const [rawId, value] of Object.entries(entries)) {
+			if (typeof value !== "number") continue;
+			const id = strip(rawId);
+			flat[`${category}:${id}`] = value;
+
+			if (
+				category === "custom" &&
+				id.endsWith("_one_cm") &&
+				!id.includes("fall") &&
+				!id.includes("climb")
+			) {
+				totalDistance += value;
+			}
+			if (trackTotal) {
+				categoryTotals[category] = (categoryTotals[category] ?? 0) + value;
 			}
 		}
 	}
@@ -228,21 +247,10 @@ export function flatten(groups: Groups): Flat {
 		flat["custom:play_time"] = flat["custom:play_one_minute"];
 	}
 
-	const sum = (match: (key: string) => boolean) =>
-		Object.entries(flat)
-			.filter(([key]) => match(key))
-			.reduce((total, [, value]) => total + value, 0);
-
 	flat["total:days"] = Math.floor((flat["custom:play_time"] ?? 0) / 24000);
-	flat["total:distance"] = sum(
-		(k) =>
-			k.startsWith("custom:") &&
-			k.endsWith("_one_cm") &&
-			!k.includes("fall") &&
-			!k.includes("climb"),
-	);
+	flat["total:distance"] = totalDistance;
 	for (const [category] of TOTALS) {
-		flat[`total:${category}`] = sum((k) => k.startsWith(`${category}:`));
+		flat[`total:${category}`] = categoryTotals[category] ?? 0;
 	}
 	return flat;
 }

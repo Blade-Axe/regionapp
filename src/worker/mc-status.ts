@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { parseAdvancements, type Done } from "./advancements";
 import {
 	BUILTIN,
 	describe,
@@ -48,6 +49,14 @@ export const EMPTY: McState = {
 	players: { online: 0, max: 0, list: [] },
 };
 
+export type IngestRow = {
+	uuid: string;
+	name?: string;
+	stats?: string | { stats?: Groups };
+	whitelisted?: boolean;
+	advancements?: string | Record<string, unknown>;
+};
+
 // The server is offline when the plugin sends nothing for this long.
 // Use at least 3 times the heartbeat of the plugin.
 const OFFLINE_AFTER_MS = 180_000;
@@ -60,11 +69,14 @@ export class McStatus extends DurableObject<Env> {
 	// Players who are not on the whitelist. Stored as ONE value.
 	private unlisted = new Set<string>();
 		// A copy of every player row. It is cleared when a row changes.
-	private everyone: { uuid: string; name: string; flat: Flat }[] | null = null;
+	private everyone: Map<string, { uuid: string; name: string; flat: Flat }> | null = null;
+	private state: McState = EMPTY;
 	// The ranking of all players. It is cleared when a row changes.
 	private standings: Standing[] | null = null;
 	// The last day count that the plugin sent. It stays when the server is offline.
 	private lastDays = 0;
+	// The finished advancements of each player. It is cleared when a row changes.
+	private advAll: Map<string, Done> | null = null;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -78,22 +90,184 @@ export class McStatus extends DurableObject<Env> {
 			)
 		`);
 
+		ctx.storage.sql.exec(`
+			CREATE TABLE IF NOT EXISTS player_adv (
+				uuid TEXT PRIMARY KEY,
+				done TEXT NOT NULL,
+				updated INTEGER NOT NULL
+			)
+		`);
+
 		ctx.blockConcurrencyWhile(async () => {
-			const [catalog, skins, unlisted, lastDays] = await Promise.all([
-			ctx.storage.get<string[]>("catalog"),
-			ctx.storage.get<Record<string, string>>("skins"),
-			ctx.storage.get<string[]>("unlisted"),
-			ctx.storage.get<number>("lastDays"),
-		]);
-		if (catalog === undefined && skins === undefined) {
-			await this.migrate();
-			return;
-		}
-		this.catalog = new Set(catalog ?? []);
-		this.skins = new Map(Object.entries(skins ?? {}));
-		this.unlisted = new Set(unlisted ?? []);
-		this.lastDays = lastDays ?? 0;
+			const [catalog, skins, unlisted, lastDays, state] = await Promise.all([
+				ctx.storage.get<string[]>("catalog"),
+				ctx.storage.get<Record<string, string>>("skins"),
+				ctx.storage.get<string[]>("unlisted"),
+				ctx.storage.get<number>("lastDays"),
+				ctx.storage.get<McState>("state"),
+			]);
+			this.state = state ?? EMPTY;
+			if (catalog === undefined && skins === undefined) {
+				await this.migrate();
+				return;
+			}
+			this.catalog = new Set(catalog ?? []);
+			this.skins = new Map(Object.entries(skins ?? {}));
+			this.unlisted = new Set(unlisted ?? []);
+			this.lastDays = lastDays ?? 0;
 		});
+	}
+
+	async ingestStats(rows: IngestRow[]): Promise<string[]> {
+		if (rows.length === 0) return [];
+		const sql = this.ctx.storage.sql;
+		let catalogAdded = false;
+		let whitelistChanged = false;
+
+		this.ctx.storage.transactionSync(() => {
+			const statRows = rows.filter((r) => r.stats !== undefined || r.name !== undefined);
+			if (statRows.length > 0) {
+				const uuids = statRows.map((r) => r.uuid);
+				const placeholders = uuids.map(() => "?").join(",");
+				const existing = new Map(
+					sql
+						.exec<{ uuid: string; name: string; flat: string }>(
+							`SELECT uuid, name, flat FROM player_flat WHERE uuid IN (${placeholders})`,
+							...uuids,
+						)
+						.toArray()
+						.map((r) => [r.uuid, r]),
+				);
+
+				for (const row of statRows) {
+					const old = existing.get(row.uuid);
+					const name = String(row.name ?? old?.name ?? row.uuid.slice(0, 8)).slice(0, 32);
+
+					let flat: Flat;
+					let json: string;
+					if (row.stats !== undefined) {
+						try {
+							const parsed =
+								typeof row.stats === "string"
+									? (JSON.parse(row.stats) as { stats?: Groups })
+									: row.stats;
+							flat = flatten(parsed.stats ?? {});
+							json = JSON.stringify(flat);
+						} catch {
+							continue;
+						}
+					} else if (old) {
+						if (old.name === name) continue;
+						json = old.flat;
+						flat = JSON.parse(old.flat) as Flat;
+					} else {
+						continue;
+					}
+
+					if (old && old.name === name && old.flat === json) continue;
+
+					sql.exec(
+						`INSERT INTO player_flat (uuid, name, flat, updated)
+						 VALUES (?, ?, ?, ?)
+						 ON CONFLICT(uuid) DO UPDATE SET
+							name = excluded.name,
+							flat = excluded.flat,
+							updated = excluded.updated`,
+						row.uuid,
+						name,
+						json,
+						Date.now(),
+					);
+
+					if (this.everyone) {
+						this.everyone.set(row.uuid, { uuid: row.uuid, name, flat });
+					}
+					this.standings = null;
+
+					for (const key of Object.keys(flat)) {
+						if (
+							this.catalog.has(key) ||
+							isBuiltin(key) ||
+							key.startsWith("total:") ||
+							!isKey(key)
+						) {
+							continue;
+						}
+						this.catalog.add(key);
+						catalogAdded = true;
+					}
+				}
+			}
+
+			const advRows = rows.filter((r) => r.advancements !== undefined);
+			if (advRows.length > 0) {
+				const uuids = advRows.map((r) => r.uuid);
+				const placeholders = uuids.map(() => "?").join(",");
+				const existing = new Map(
+					sql
+						.exec<{ uuid: string; done: string }>(
+							`SELECT uuid, done FROM player_adv WHERE uuid IN (${placeholders})`,
+							...uuids,
+						)
+						.toArray()
+						.map((r) => [r.uuid, r.done]),
+				);
+
+				for (const row of advRows) {
+					const done = parseAdvancements(row.advancements!);
+					const json = JSON.stringify(done);
+					if (existing.get(row.uuid) === json) continue;
+
+					sql.exec(
+						`INSERT INTO player_adv (uuid, done, updated) VALUES (?, ?, ?)
+						ON CONFLICT(uuid) DO UPDATE SET done = excluded.done, updated = excluded.updated`,
+						row.uuid,
+						json,
+						Date.now(),
+					);
+					if (this.advAll) {
+						this.advAll.set(row.uuid, done);
+					}
+					this.standings = null;
+				}
+			}
+
+			for (const row of rows) {
+				if (row.whitelisted === undefined) continue;
+				const id = row.uuid.replace(/-/g, "").toLowerCase();
+				if (row.whitelisted && this.unlisted.delete(id)) whitelistChanged = true;
+				if (!row.whitelisted && !this.unlisted.has(id)) {
+					this.unlisted.add(id);
+					whitelistChanged = true;
+				}
+			}
+		});
+
+		const puts: Promise<void>[] = [];
+		if (catalogAdded) {
+			puts.push(this.ctx.storage.put("catalog", [...this.catalog].sort()));
+		}
+		if (whitelistChanged) {
+			this.standings = null; // Note: this.everyone is intentionally kept intact.
+			puts.push(this.ctx.storage.put("unlisted", [...this.unlisted]));
+		}
+		if (puts.length > 0) await Promise.all(puts);
+
+		return this.missingSkins(rows.map((r) => r.uuid));
+	}
+
+	async savePlayers(rows: { uuid: string; name: string; stats: string }[]): Promise<void> {
+		await this.ingestStats(rows);
+	}
+
+	async saveWhitelist(entries: { uuid: string; whitelisted: boolean }[]): Promise<void> {
+		await this.ingestStats(entries);
+	}
+
+	async heartbeat(): Promise<boolean> {
+		if (!this.state.online) return false;
+		await this.ctx.storage.setAlarm(Date.now() + OFFLINE_AFTER_MS);
+		return true;
 	}
 
 	// Runs one time. It copies the two old tables into two stored values.
@@ -124,69 +298,6 @@ export class McStatus extends DurableObject<Env> {
 		sql.exec("DROP TABLE IF EXISTS skins");
 	}
 
-	async savePlayers(
-		rows: { uuid: string; name: string; stats: string }[],
-	): Promise<void> {
-		const sql = this.ctx.storage.sql;
-		let added = false;
-
-		for (const row of rows) {
-			let flat: Flat;
-			try {
-				flat = flatten((JSON.parse(row.stats) as { stats?: Groups }).stats ?? {});
-			} catch {
-				continue;
-			}
-
-			const name = String(row.name).slice(0, 32);
-			const json = JSON.stringify(flat);
-
-			// Do not write a row that did not change. This saves most of the writes,
-			// because most players are offline and their statistics stay the same.
-			const old = sql
-				.exec<{ name: string; flat: string }>(
-					"SELECT name, flat FROM player_flat WHERE uuid = ?",
-					row.uuid,
-				)
-				.toArray()[0];
-			if (old && old.name === name && old.flat === json) continue;
-
-			sql.exec(
-				`INSERT INTO player_flat (uuid, name, flat, updated)
-				 VALUES (?, ?, ?, ?)
-				 ON CONFLICT(uuid) DO UPDATE SET
-					name = excluded.name,
-					flat = excluded.flat,
-					updated = excluded.updated`,
-				row.uuid,
-				name,
-				json,
-				Date.now(),
-			);
-
-			this.everyone = null;
-			this.standings = null;
-
-			// Remember every new statistic name. The search uses this list.
-			for (const key of Object.keys(flat)) {
-				if (
-					this.catalog.has(key) ||
-					isBuiltin(key) ||
-					key.startsWith("total:") ||
-					!isKey(key)
-				) {
-					continue;
-				}
-				this.catalog.add(key);
-				added = true;
-			}
-		}
-
-		if (added) {
-			await this.ctx.storage.put("catalog", [...this.catalog].sort());
-		}
-	}
-
 	async saveSkins(skins: Record<string, string>): Promise<void> {
 		let changed = false;
 		for (const [uuid, hash] of Object.entries(skins)) {
@@ -200,24 +311,17 @@ export class McStatus extends DurableObject<Env> {
 		}
 	}
 
-	// Remembers who is not on the whitelist. It writes only when something changed.
-	async saveWhitelist(
-		entries: { uuid: string; whitelisted: boolean }[],
-	): Promise<void> {
-		let changed = false;
-		for (const { uuid, whitelisted } of entries) {
-			const id = uuid.replace(/-/g, "").toLowerCase();
-			if (whitelisted && this.unlisted.delete(id)) changed = true;
-			if (!whitelisted && !this.unlisted.has(id)) {
-				this.unlisted.add(id);
-				changed = true;
-			}
+	// Reads all rows one time. Later calls use the copy in memory.
+	private loadAdv(): Map<string, Done> {
+		if (!this.advAll) {
+			this.advAll = new Map(
+				this.ctx.storage.sql
+					.exec<{ uuid: string; done: string }>("SELECT uuid, done FROM player_adv")
+					.toArray()
+					.map((r): [string, Done] => [r.uuid, JSON.parse(r.done) as Done]),
+			);
 		}
-		if (changed) {
-			this.everyone = null;
-			this.standings = null;
-			await this.ctx.storage.put("unlisted", [...this.unlisted]);
-		}
+		return this.advAll;
 	}
 
 	// Returns the players of this list that have no stored skin.
@@ -264,16 +368,25 @@ export class McStatus extends DurableObject<Env> {
 	}
 
 	// Reads all rows one time. Later calls use the copy in memory.
-	private loadEveryone() {
+	private loadEveryoneMap() {
 		if (!this.everyone) {
-			this.everyone = this.ctx.storage.sql
-				.exec<{ uuid: string; name: string; flat: string }>(
-					"SELECT uuid, name, flat FROM player_flat",
-				)
-				.toArray()
-				.map((r) => ({ uuid: r.uuid, name: r.name, flat: JSON.parse(r.flat) as Flat }));
+			this.everyone = new Map(
+				this.ctx.storage.sql
+					.exec<{ uuid: string; name: string; flat: string }>(
+						"SELECT uuid, name, flat FROM player_flat",
+					)
+					.toArray()
+					.map((r) => [
+						r.uuid,
+						{ uuid: r.uuid, name: r.name, flat: JSON.parse(r.flat) as Flat },
+					]),
+			);
 		}
 		return this.everyone;
+	}
+
+	private loadEveryone() {
+		return [...this.loadEveryoneMap().values()];
 	}
 
 	// Builds the category ranks and the server rank for all players.
@@ -292,6 +405,17 @@ export class McStatus extends DurableObject<Env> {
 				if (value <= 0 || key.startsWith("total:")) continue;
 				const list = byKey.get(key) ?? [];
 				list.push({ index, value });
+				byKey.set(key, list);
+			}
+		});
+
+		// Advancements are one more category. A finished advancement counts as a statistic with value 1.
+		const adv = this.loadAdv();
+		all.forEach((player, index) => {
+			for (const id of Object.keys(adv.get(player.uuid) ?? {})) {
+				const key = `advancement:${id}`;
+				const list = byKey.get(key) ?? [];
+				list.push({ index, value: 1 });
 				byKey.set(key, list);
 			}
 		});
@@ -411,6 +535,12 @@ export class McStatus extends DurableObject<Env> {
 			(p) => !this.unlisted.has(p.uuid.replace(/-/g, "").toLowerCase()),
 		);
 
+		const adv = this.loadAdv();
+		const mine = adv.get(me.uuid) ?? {};
+		const mineCount = Object.keys(mine).length;
+		const advRank =
+			1 + ranked.filter((p) => Object.keys(adv.get(p.uuid) ?? {}).length > mineCount).length;
+
 		type Above = { name: string; value: number; uuid: string; skin: string | null } | null;
 		const stats: Record<
 			string,
@@ -456,11 +586,12 @@ export class McStatus extends DurableObject<Env> {
 					}
 				: null,
 			whitelisted: !this.unlisted.has(me.uuid.replace(/-/g, "").toLowerCase()),
+			advancements: { done: mine, rank: advRank, players: ranked.length },
 		};
 	}
 
 	async getState(): Promise<McState> {
-		return (await this.ctx.storage.get<McState>("state")) ?? EMPTY;
+		return this.state;
 	}
 
 	async setState(incoming: McState): Promise<void> {
@@ -479,9 +610,8 @@ export class McStatus extends DurableObject<Env> {
 			await this.ctx.storage.put("lastDays", next.days);
 		}
 
-		const prev = await this.getState();
-		// Write and send only when something changed. A heartbeat changes nothing.
-		if (JSON.stringify(prev) !== JSON.stringify(next)) {
+		if (JSON.stringify(this.state) !== JSON.stringify(next)) {
+			this.state = next;
 			await this.ctx.storage.put("state", next);
 			this.broadcast(next);
 		}

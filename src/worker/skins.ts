@@ -4,6 +4,7 @@ type Textures = { textures?: { SKIN?: { url?: string } } };
 
 // Reads the base64 "textures" value of a profile. Returns the hash of the skin.
 export function skinHashFrom(value: string): string | null {
+	if (/^[0-9a-f]{16,80}$/i.test(value)) return value.toLowerCase();
 	try {
 		const data = JSON.parse(atob(value)) as Textures;
 		const match = SKIN_URL.exec(data.textures?.SKIN?.url ?? "");
