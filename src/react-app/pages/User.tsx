@@ -48,7 +48,8 @@ const CATEGORY_NAMES: Record<string, string> = {
 };
 
 // These groups show first. Other groups follow in the order of the server.
-const ORDER = ["total"];
+const ORDER = ["total", "custom"];
+const OPEN = ["total"];
 
 const formatTicks = (ticks: number) => {
 	const minutes = Math.floor(ticks / 20 / 60);
@@ -289,7 +290,7 @@ function User() {
 				);
 				const rank = profile.ranking?.categories[category];
 				return (
-					<details key={category} open={ORDER.includes(category)}>
+					<details key={category} open={OPEN.includes(category)}>
 						<summary>
 							{CATEGORY_NAMES[category] ?? pretty(category)} ({entries.length})
 							{rank && (
