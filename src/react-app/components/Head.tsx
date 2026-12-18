@@ -1,5 +1,24 @@
 import { useEffect, useRef } from "react";
 
+const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
+
+function loadSkin(src: string): Promise<HTMLImageElement | null> {
+	const cached = imageCache.get(src);
+	if (cached) return cached;
+
+	const pending = new Promise<HTMLImageElement | null>((resolve) => {
+		const image = new Image();
+		image.onload = () => resolve(image);
+		image.onerror = () => {
+			imageCache.delete(src);
+			resolve(null);
+		};
+		image.src = src;
+	});
+	imageCache.set(src, pending);
+	return pending;
+}
+
 function Head({ src, grey = false }: { src: string | null; grey?: boolean }) {
 	const ref = useRef<HTMLCanvasElement>(null);
 
@@ -8,17 +27,19 @@ function Head({ src, grey = false }: { src: string | null; grey?: boolean }) {
 		if (!ctx) return;
 		ctx.clearRect(0, 0, 8, 8);
 		if (!src) return;
-		const image = new Image();
-		image.onload = () => {
+		let cancelled = false;
+
+		void loadSkin(src).then((image) => {
+			if (cancelled || !image) return;
 			ctx.imageSmoothingEnabled = false;
 			ctx.clearRect(0, 0, 8, 8);
 			ctx.drawImage(image, 8, 8, 8, 8, 0, 0, 8, 8);
 			// Old skins (64 x 32) have no hat layer.
 			if (image.height >= 64) ctx.drawImage(image, 40, 8, 8, 8, 0, 0, 8, 8);
-		};
-		image.src = src;
+		});
+
 		return () => {
-			image.onload = null;
+			cancelled = true;
 		};
 	}, [src]);
 

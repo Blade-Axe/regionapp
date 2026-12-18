@@ -44,6 +44,41 @@ const markOf = (id: string, me: Done, other: Done | null): Mark => {
 const day = (ms: number | undefined) =>
 	ms ? new Date(ms).toLocaleDateString() : "date unknown";
 
+let defsCache: Promise<Defs> | null = null;
+function loadDefs(): Promise<Defs> {
+	if (!defsCache) {
+		defsCache = fetch("/advancements.json")
+			.then((res) => {
+				if (!res.ok) throw new Error("Bad response");
+				return res.json() as Promise<Defs>;
+			})
+			.catch((err) => {
+				defsCache = null;
+				throw err;
+			});
+	}
+	return defsCache;
+}
+
+let namesCache: Promise<string[]> | null = null;
+let namesLoadedAt = 0;
+function loadNames(): Promise<string[]> {
+	if (!namesCache || Date.now() - namesLoadedAt > 60_000) {
+		namesLoadedAt = Date.now();
+		namesCache = fetch("/api/names")
+			.then((res) => {
+				if (!res.ok) throw new Error("Bad response");
+				return res.json() as Promise<{ names: string[] }>;
+			})
+			.then((data) => data.names)
+			.catch(() => {
+				namesLoadedAt = 0;
+				return [];
+			});
+	}
+	return namesCache;
+}
+
 function Advancements({ profile }: { profile: AdvProfile }) {
 	const [params, setParams] = useSearchParams();
 	const vs = params.get("vs");
@@ -55,27 +90,41 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 	const [tab, setTab] = useState<string | null>(null);
 	const [offsets, setOffsets] = useState<Record<string, Offset>>({});
 	const [picked, setPicked] = useState<string | null>(null);
-	const drag = useRef<{ px: number; py: number; ox: number; oy: number; moved: boolean } | null>(
-		null,
-	);
+	const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+	const windowRef = useRef<HTMLDivElement>(null);
+	const layerRef = useRef<HTMLDivElement>(null);
+	const drag = useRef<{
+		px: number;
+		py: number;
+		ox: number;
+		oy: number;
+		x: number;
+		y: number;
+		moved: boolean;
+	} | null>(null);
 
 	useEffect(() => {
-		fetch("/advancements.json")
-			.then((res) => {
-				if (!res.ok) throw new Error("Bad response");
-				return res.json() as Promise<Defs>;
+		let stale = false;
+		loadDefs()
+			.then((data) => {
+				if (!stale) setDefs(data);
 			})
-			.then(setDefs)
-			.catch(() => setFailed(true));
+			.catch(() => {
+				if (!stale) setFailed(true);
+			});
+		return () => {
+			stale = true;
+		};
 	}, []);
 
 	useEffect(() => {
-		fetch("/api/leaderboard")
-			.then((res) => res.json() as Promise<{ rows: { name: string; whitelisted: boolean }[] }>)
-			.then((data) =>
-				setNames(data.rows.filter((r) => r.whitelisted).map((r) => r.name).sort()),
-			)
-			.catch(() => setNames([]));
+		let stale = false;
+		void loadNames().then((list) => {
+			if (!stale) setNames(list);
+		});
+		return () => {
+			stale = true;
+		};
 	}, []);
 
 	useEffect(() => {
@@ -125,22 +174,64 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 		return result;
 	}, [defs, me, them]);
 
+	const ids = useMemo(() => (defs ? Object.keys(defs.items) : []), [defs]);
+	const total = ids.length;
+	const myCount = useMemo(() => ids.filter((id) => id in me).length, [ids, me]);
+	const themCount = useMemo(
+		() => (them ? ids.filter((id) => id in them).length : 0),
+		[ids, them],
+	);
+
+	const tabCounts = useMemo(() => {
+		const counts: Record<string, { done: number; total: number }> = {};
+		if (!defs) return counts;
+		for (const t of defs.tabs) counts[t.id] = { done: 0, total: 0 };
+		for (const id of ids) {
+			const c = counts[defs.items[id].tab];
+			if (!c) continue;
+			c.total++;
+			if (id in me) c.done++;
+		}
+		return counts;
+	}, [defs, ids, me]);
+
+	const tabId = tab ?? defs?.tabs[0]?.id ?? "";
+	const tabIds = useMemo(
+		() => (defs ? ids.filter((id) => defs.items[id].tab === tabId && visible.has(id)) : []),
+		[defs, ids, tabId, visible],
+	);
+
+	const grouped = useMemo(() => {
+		const specs = them
+			? [
+					{ label: `Only ${profile.name} has`, mark: "me" as Mark },
+					{ label: `Only ${active?.name ?? ""} has`, mark: "other" as Mark },
+					{ label: "Neither has", mark: "none" as Mark },
+				]
+			: [{ label: "Left to unlock", mark: "none" as Mark }];
+		return specs.map((g) => ({
+			...g,
+			list: ids.filter((id) => visible.has(id) && markOf(id, me, them) === g.mark),
+		}));
+	}, [ids, visible, me, them, profile.name, active?.name]);
+
 	if (failed) return <p>The advancement list is not available.</p>;
 	if (!defs) return <p>Loading advancements...</p>;
 
-	const ids = Object.keys(defs.items);
-	const total = ids.length;
-	const countOf = (done: Done) => ids.filter((id) => id in done).length;
 	const percent = (n: number) => Math.round((n / total) * 100);
-	const myCount = countOf(me);
-
-	const tabId = tab ?? defs.tabs[0]?.id ?? "";
 	const offset = offsets[tabId] ?? START;
-	const tabIds = ids.filter((id) => defs.items[id].tab === tabId && visible.has(id));
 	const selected = picked && tabIds.includes(picked) ? defs.items[picked] : null;
 
 	const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-		drag.current = { px: e.clientX, py: e.clientY, ox: offset.x, oy: offset.y, moved: false };
+		drag.current = {
+			px: e.clientX,
+			py: e.clientY,
+			ox: offset.x,
+			oy: offset.y,
+			x: offset.x,
+			y: offset.y,
+			moved: false,
+		};
 	};
 	const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
 		const d = drag.current;
@@ -152,22 +243,26 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 			d.moved = true;
 			e.currentTarget.setPointerCapture(e.pointerId);
 		}
-		setOffsets((o) => ({ ...o, [tabId]: { x: d.ox + dx, y: d.oy + dy } }));
+		d.x = d.ox + dx;
+		d.y = d.oy + dy;
+		if (windowRef.current) {
+			windowRef.current.style.backgroundPosition = `${d.x}px ${d.y}px`;
+		}
+		if (layerRef.current) {
+			layerRef.current.style.transform = `translate(${d.x}px, ${d.y}px)`;
+		}
 	};
 	const onUp = () => {
+		const d = drag.current;
 		drag.current = null;
+		if (d?.moved) {
+			const { x, y } = d;
+			setOffsets((o) => ({ ...o, [tabId]: { x, y } }));
+		}
 	};
 
 	const center = () =>
 		setOffsets((o) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== tabId)));
-
-	const groups = them
-		? [
-				{ label: `Only ${profile.name} has`, mark: "me" as Mark },
-				{ label: `Only ${active?.name ?? ""} has`, mark: "other" as Mark },
-				{ label: "Neither has", mark: "none" as Mark },
-			]
-		: [{ label: "Left to unlock", mark: "none" as Mark }];
 
 	return (
 		<section>
@@ -181,7 +276,7 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 			</p>
 			{active && them && (
 				<p className="server-rank">
-					{active.name}: {countOf(them)} of {total} ({percent(countOf(them))}%)
+					{active.name}: {themCount} of {total} ({percent(themCount)}%)
 					<span className="lb-group">
 						{" "}
 						| Rank #{active.advancements.rank} of {active.advancements.players}
@@ -209,7 +304,7 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 
 			<div className="adv-tabs">
 				{defs.tabs.map((t) => {
-					const own = ids.filter((id) => defs.items[id].tab === t.id);
+					const count = tabCounts[t.id] ?? { done: 0, total: 0 };
 					return (
 						<McPixelButton
 							key={t.id}
@@ -218,13 +313,14 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 							onClick={() => setTab(t.id)}
 						>
 							<span className={iconClass(t.icon)} aria-hidden="true"></span>
-							{t.title} {own.filter((id) => id in me).length}/{own.length}
+							{t.title} {count.done}/{count.total}
 						</McPixelButton>
 					);
 				})}
 			</div>
 
 			<div
+				ref={windowRef}
 				className="adv-window"
 				style={{
 					height: HEIGHT,
@@ -235,7 +331,11 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 				onPointerUp={onUp}
 				onPointerCancel={onUp}
 			>
-				<div className="adv-layer" style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}>
+				<div
+					ref={layerRef}
+					className="adv-layer"
+					style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
+				>
 					<svg className="adv-lines" width="1" height="1" aria-hidden="true">
 						{tabIds.map((id) => {
 							const item = defs.items[id];
@@ -315,25 +415,36 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 				)}
 			</div>
 
-			{groups.map((g) => {
-				const list = ids.filter((id) => visible.has(id) && markOf(id, me, them) === g.mark);
+			{grouped.map((g) => {
+				const isOpen = !!openGroups[g.label];
 				return (
-					<details key={g.label}>
+					<details
+						key={g.label}
+						open={isOpen}
+						onToggle={(e) => {
+							const open = e.currentTarget.open;
+							setOpenGroups((prev) =>
+								prev[g.label] === open ? prev : { ...prev, [g.label]: open },
+							);
+						}}
+					>
 						<summary>
-							{g.label} ({list.length})
+							{g.label} ({g.list.length})
 						</summary>
-						<ul className="adv-list">
-							{list.map((id) => {
-								const item = defs.items[id];
-								return (
-									<li key={id}>
-										<span className={iconClass(item.icon)} aria-hidden="true"></span>{" "}
-										<strong>{item.title}</strong>
-										<span className="lb-group"> | {item.description}</span>
-									</li>
-								);
-							})}
-						</ul>
+						{isOpen && (
+							<ul className="adv-list">
+								{g.list.map((id) => {
+									const item = defs.items[id];
+									return (
+										<li key={id}>
+											<span className={iconClass(item.icon)} aria-hidden="true"></span>{" "}
+											<strong>{item.title}</strong>
+											<span className="lb-group"> | {item.description}</span>
+										</li>
+									);
+								})}
+							</ul>
+						)}
 					</details>
 				);
 			})}
