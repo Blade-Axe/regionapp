@@ -55,6 +55,9 @@ export type IngestRow = {
 	stats?: string | { stats?: Groups };
 	whitelisted?: boolean;
 	advancements?: string | Record<string, unknown>;
+	first?: number;
+	last?: number;
+	lastJoined?: number;
 };
 
 // The server is offline when the plugin sends nothing for this long.
@@ -68,6 +71,12 @@ export class McStatus extends DurableObject<Env> {
 	private skins = new Map<string, string>();
 	// Players who are not on the whitelist. Stored as ONE value.
 	private unlisted = new Set<string>();
+	// When each player joined for the first time (ms). Stored as ONE value.
+	private firstJoined = new Map<string, number>();
+	// When each player was last seen (ms). Stored as ONE value.
+	private lastSeen = new Map<string, number>();
+	// When each player last logged in
+	private lastJoined = new Map<string, number>();
 		// A copy of every player row. It is cleared when a row changes.
 	private everyone: Map<string, { uuid: string; name: string; flat: Flat }> | null = null;
 	private state: McState = EMPTY;
@@ -99,12 +108,15 @@ export class McStatus extends DurableObject<Env> {
 		`);
 
 		ctx.blockConcurrencyWhile(async () => {
-			const [catalog, skins, unlisted, lastDays, state] = await Promise.all([
+			const [catalog, skins, unlisted, lastDays, state, firstJoined, lastSeen, lastJoined] = await Promise.all([
 				ctx.storage.get<string[]>("catalog"),
 				ctx.storage.get<Record<string, string>>("skins"),
 				ctx.storage.get<string[]>("unlisted"),
 				ctx.storage.get<number>("lastDays"),
 				ctx.storage.get<McState>("state"),
+				ctx.storage.get<Record<string, number>>("firstJoined"),
+				ctx.storage.get<Record<string, number>>("lastSeen"),
+				ctx.storage.get<Record<string, number>>("lastJoined"),
 			]);
 			this.state = state ?? EMPTY;
 			if (catalog === undefined && skins === undefined) {
@@ -114,6 +126,9 @@ export class McStatus extends DurableObject<Env> {
 			this.catalog = new Set(catalog ?? []);
 			this.skins = new Map(Object.entries(skins ?? {}));
 			this.unlisted = new Set(unlisted ?? []);
+			this.firstJoined = new Map(Object.entries(firstJoined ?? {}));
+			this.lastSeen = new Map(Object.entries(lastSeen ?? {}));
+			this.lastJoined = new Map(Object.entries(lastJoined ?? {}));
 			this.lastDays = lastDays ?? 0;
 		});
 	}
@@ -123,6 +138,9 @@ export class McStatus extends DurableObject<Env> {
 		const sql = this.ctx.storage.sql;
 		let catalogAdded = false;
 		let whitelistChanged = false;
+		let firstChanged = false;
+		let lastChanged = false;
+		let lastJoinedChanged = false;
 
 		this.ctx.storage.transactionSync(() => {
 			const statRows = rows.filter((r) => r.stats !== undefined || r.name !== undefined);
@@ -233,6 +251,36 @@ export class McStatus extends DurableObject<Env> {
 			}
 
 			for (const row of rows) {
+				const first = Math.floor(Number(row.first));
+				if (!Number.isFinite(first) || first <= 0) continue;
+				const id = row.uuid.replace(/-/g, "").toLowerCase();
+				if (this.firstJoined.get(id) !== first) {
+					this.firstJoined.set(id, first);
+					firstChanged = true;
+				}
+			}
+
+			for (const row of rows) {
+				const last = Math.floor(Number(row.last));
+				if (!Number.isFinite(last) || last <= 0) continue;
+				const id = row.uuid.replace(/-/g, "").toLowerCase();
+				if (this.lastSeen.get(id) !== last) {
+					this.lastSeen.set(id, last);
+					lastChanged = true;
+				}
+			}
+
+			for (const row of rows) {
+				const lastJoined = Math.floor(Number(row.lastJoined));
+				if (!Number.isFinite(lastJoined) || lastJoined <= 0) continue;
+				const id = row.uuid.replace(/-/g, "").toLowerCase();
+				if (this.lastJoined.get(id) !== lastJoined) {
+					this.lastJoined.set(id, lastJoined);
+					lastJoinedChanged = true;
+				}
+			}
+
+			for (const row of rows) {
 				if (row.whitelisted === undefined) continue;
 				const id = row.uuid.replace(/-/g, "").toLowerCase();
 				if (row.whitelisted && this.unlisted.delete(id)) whitelistChanged = true;
@@ -250,6 +298,15 @@ export class McStatus extends DurableObject<Env> {
 		if (whitelistChanged) {
 			this.standings = null; // Note: this.everyone is intentionally kept intact.
 			puts.push(this.ctx.storage.put("unlisted", [...this.unlisted]));
+		}
+		if (firstChanged) {
+			puts.push(this.ctx.storage.put("firstJoined", Object.fromEntries(this.firstJoined)));
+		}
+		if (lastChanged) {
+			puts.push(this.ctx.storage.put("lastSeen", Object.fromEntries(this.lastSeen)));
+		}
+		if (lastJoinedChanged) {
+			puts.push(this.ctx.storage.put("lastJoined", Object.fromEntries(this.lastJoined)));
 		}
 		if (puts.length > 0) await Promise.all(puts);
 
@@ -335,7 +392,13 @@ export class McStatus extends DurableObject<Env> {
 			uuid: p.uuid,
 			name: p.name,
 			rank: places.get(p.uuid) ?? 0,
-			values: columns.map((key) => p.flat[key] ?? 0),
+			values: columns.map((key) => {
+				const id = p.uuid.replace(/-/g, "").toLowerCase();
+				if (key === "total:last_seen") return this.lastSeen.get(id) ?? 0;
+				if (key === "total:first_joined") return this.firstJoined.get(id) ?? 0;
+				if (key === "total:last_joined") return this.lastJoined.get(id) ?? 0;
+				return p.flat[key] ?? 0;
+			}),
 			skin: this.skins.get(p.uuid.replace(/-/g, "").toLowerCase()) ?? null,
 			whitelisted: !this.unlisted.has(p.uuid.replace(/-/g, "").toLowerCase()),
 		}));
@@ -610,6 +673,9 @@ export class McStatus extends DurableObject<Env> {
 			uuid: me.uuid,
 			name: me.name,
 			skin: this.skins.get(me.uuid.replace(/-/g, "").toLowerCase()) ?? null,
+			firstJoined: this.firstJoined.get(me.uuid.replace(/-/g, "").toLowerCase()) ?? null,
+			lastSeen: this.lastSeen.get(me.uuid.replace(/-/g, "").toLowerCase()) ?? null,
+			lastJoined: this.lastJoined.get(me.uuid.replace(/-/g, "").toLowerCase()) ?? null,
 			stats,
 			ranking: standing
 				? {

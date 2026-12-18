@@ -1,4 +1,4 @@
-export type Kind = "time" | "distance" | "tenths" | "count";
+export type Kind = "time" | "distance" | "tenths" | "count" | "date";
 export type Groups = Record<string, Record<string, number>>;
 export type Flat = Record<string, number>;
 export type Meta = { key: string; label: string; group: string; kind: Kind };
@@ -155,6 +155,9 @@ const custom = (
 export const BUILTIN: Meta[] = [
 	...TIME.map((id) => custom(id, "Time", "time")),
 	{ key: "total:days", label: "In-game days played", group: "Time", kind: "count" },
+	{ key: "total:last_seen", label: "Last seen", group: "Time", kind: "date" },
+	{ key: "total:first_joined", label: "First joined", group: "Time", kind: "date" },
+	{ key: "total:last_joined", label: "Last joined", group: "Time", kind: "date" },
 	{ key: "total:distance", label: "Total distance", group: "Travel", kind: "distance" },
 	...DISTANCE.map(([id, label]) =>
 		custom(`${id}_one_cm`, "Travel", "distance", label),

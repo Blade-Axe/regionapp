@@ -121,6 +121,9 @@ app.post("/api/stats/update", async (c) => {
 			stats?: string | { stats?: Record<string, Record<string, number>> };
 			whitelisted?: boolean;
 			advancements?: string | Record<string, unknown>;
+			first?: number;
+			last?: number;
+			lastJoined?: number;
 		}[];
 	}>(c);
 	const rows = (body.players ?? [])

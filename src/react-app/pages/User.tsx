@@ -32,6 +32,9 @@ type Profile = {
 	ranking: Ranking | null; // new line
 	whitelisted: boolean;
 	advancements: AdvProfile["advancements"];
+	firstJoined: number | null;
+	lastSeen: number | null;
+	lastJoined: number | null;
 };
 
 const CATEGORY_NAMES: Record<string, string> = {
@@ -242,6 +245,21 @@ function User() {
 			<p>
 				<Link to="/stats">Back to the leaderboard</Link>
 			</p>
+			{profile.firstJoined && (
+				<p className="lb-note">
+					First joined: {new Date(profile.firstJoined).toLocaleString()}
+				</p>
+			)}
+			{profile.lastSeen && (
+				<p className="lb-note">
+					Last seen: {new Date(profile.lastSeen).toLocaleString()}
+				</p>
+			)}
+			{profile.lastJoined && (
+				<p className="lb-note">
+					Last joined: {new Date(profile.lastJoined).toLocaleString()}
+				</p>
+			)}
 			{!profile.whitelisted && (
 				<p className="lb-note">
 					This player is not whitelisted.{" "}

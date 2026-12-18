@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router";
 import Star from "../components/Star";
 import { useTitle } from "../hooks/useTitle";
 
-type Kind = "time" | "distance" | "tenths" | "count";
+type Kind = "time" | "distance" | "tenths" | "count" | "date";
 type Meta = { key: string; label: string; group: string; kind: Kind };
 type Row = {
 	uuid: string;
@@ -40,6 +40,7 @@ function formatMetric(kind: Kind, value: number) {
 	if (kind === "time") return formatTicks(value);
 	if (kind === "distance") return `${(value / 100000).toFixed(2)} km`;
 	if (kind === "tenths") return (value / 10).toFixed(1);
+	if (kind === "date") return value > 0 ? new Date(value).toLocaleString() : "-";
 	return value.toLocaleString();
 }
 
