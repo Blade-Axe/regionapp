@@ -42,7 +42,7 @@ const markOf = (id: string, me: Done, other: Done | null): Mark => {
 };
 
 const day = (ms: number | undefined) =>
-	ms ? new Date(ms).toLocaleDateString() : "date unknown";
+	ms ? new Date(ms).toLocaleString() : "date unknown";
 
 let defsCache: Promise<Defs> | null = null;
 function loadDefs(): Promise<Defs> {

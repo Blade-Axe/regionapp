@@ -250,14 +250,14 @@ function User() {
 					First joined: {new Date(profile.firstJoined).toLocaleString()}
 				</p>
 			)}
-			{profile.lastSeen && (
-				<p className="lb-note">
-					Last seen: {new Date(profile.lastSeen).toLocaleString()}
-				</p>
-			)}
 			{profile.lastJoined && (
 				<p className="lb-note">
 					Last joined: {new Date(profile.lastJoined).toLocaleString()}
+				</p>
+			)}
+			{profile.lastSeen && (
+				<p className="lb-note">
+					Last seen: {new Date(profile.lastSeen).toLocaleString()}
 				</p>
 			)}
 			{!profile.whitelisted && (
