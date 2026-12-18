@@ -524,6 +524,32 @@ export class McStatus extends DurableObject<Env> {
 		return { players: players.length, days: this.lastDays, totals };
 	}
 
+	// For each advancement: the whitelisted players who have it.
+	getServerAdvancements() {
+		const short = (uuid: string) => uuid.replace(/-/g, "").toLowerCase();
+		const adv = this.loadAdv();
+		const players = this.loadEveryone()
+			.filter((p) => !this.unlisted.has(short(p.uuid)))
+			.sort((a, b) => a.name.localeCompare(b.name));
+
+		const done: Record<string, [number, number][]> = {};
+		players.forEach((player, index) => {
+			for (const [id, time] of Object.entries(adv.get(player.uuid) ?? {})) {
+				(done[id] ??= []).push([index, time]);
+			}
+		});
+		for (const list of Object.values(done)) list.sort((a, b) => a[1] - b[1]);
+
+		return {
+			players: players.map((p) => ({
+				uuid: p.uuid,
+				name: p.name,
+				skin: this.skins.get(short(p.uuid)) ?? null,
+			})),
+			done,
+		};
+	}
+
 	// All statistics of one player, each with its rank among all players.
 	getProfile(name: string) {
 		const all = this.loadEveryone();

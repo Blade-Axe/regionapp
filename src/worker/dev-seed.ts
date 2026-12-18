@@ -66,6 +66,16 @@ export async function seedDev(stub: DurableObjectStub<McStatus>): Promise<void> 
 		PLAYERS.map((p, i) => ({ uuid: p.uuid, name: p.name, stats: statsFor(p, i) })),
 	);
 
+	await stub.ingestStats(
+		PLAYERS.map((p, i) => ({
+			uuid: p.uuid,
+			advancements: {
+				"story/root": Date.UTC(2026, 0, 1),
+				...(i < 6 ? { "story/mine_stone": Date.UTC(2026, 0, 2) } : {}),
+			},
+		})),
+	);
+
 	const motd = "§aThe Region §7(test data)";
 	const online = PLAYERS.slice(0, 4).map((p) => ({
 		name: p.name,

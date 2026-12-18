@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTitle } from "../hooks/useTitle";
+import { Link } from "react-router";
+import ServerAdvancements from "../components/ServerAdvancements";
 
 type Totals = { players: number; days: number; totals: Record<string, number> };
 
@@ -171,31 +173,31 @@ function About() {
 						The cumulative totals of all {data.players.toLocaleString()} players who have ever joined.
 					</p>
 					<div className="about-grid">
-						<div className="mc-panel">
+						<Link className="mc-panel about-link" to="/stats?columns=custom:play_time">
 							<div className="about-label">Combined play time</div>
 							<div className="about-big">{Math.floor(playTicks / 72000).toLocaleString()} hours</div>
-						</div>
-						<div className="mc-panel">
+						</Link>
+						<Link className="mc-panel about-link" to="/stats?columns=total:days">
 							<div className="about-label">Combined in-game days</div>
 							<div className="about-big">{Math.floor(playTicks / 24000).toLocaleString()} Days</div>
-						</div>
+						</Link>
 						{ROWS.map((row) => {
 							const value = data.totals[row.key] ?? 0;
 							return (
-								<div className="mc-panel" key={row.key}>
+								<Link className="mc-panel about-link" key={row.key} to={`/stats?columns=${row.key}`}>
 									<div className="about-label">{row.label}</div>
 									<div className="about-big">
 										{row.km
 											? `${(value / 100000).toLocaleString(undefined, { maximumFractionDigits: 0 })} km`
 											: value.toLocaleString()}
 									</div>
-								</div>
+								</Link>
 							);
 						})}
 					</div>
 				</>
 			)}
-
+			<ServerAdvancements />
 			{SECTIONS.map((section) => (
 				<section className="about-section" key={section.title}>
 					<figure className="mc-panel about-media">

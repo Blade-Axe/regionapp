@@ -628,3 +628,45 @@
 .adv-list {
 	text-align: left;
 }
+.about-link,
+.about-link:hover {
+	font-weight: 400;
+	color: var(--pixel-btn-text);
+}
+.about-link:hover,
+.about-link:focus-visible {
+	border-image-source: url("/buttons/button_highlighted.png");
+	color: var(--pixel-btn-text-hover);
+}
+
+.srv-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+	gap: 0.5rem;
+}
+.srv-box.srv-box {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.4rem;
+	padding: 0.75rem 0.5rem;
+	border: 2px solid var(--border);
+	color: var(--text);
+	background-color: var(--surface);
+	--fill: color-mix(in srgb, var(--accent) 35%, transparent);
+	background-image: linear-gradient(var(--fill), var(--fill));
+	background-position: bottom;
+	background-repeat: no-repeat;
+}
+.srv-box.srv-box:hover,
+.srv-box.srv-box:focus-visible,
+.srv-box.srv-box.full {
+	border-color: var(--accent);
+}
+.srv-players {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: 0.5rem;
+}
