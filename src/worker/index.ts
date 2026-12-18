@@ -242,4 +242,10 @@ app.get("/api/advancements", (c) =>
 	),
 );
 
+app.get("/api/names", (c) =>
+	cached(c, 60, async () =>
+		c.json({ names: await c.env.MC_STATUS.getByName("main").getNames() }),
+	),
+);
+
 export default app;

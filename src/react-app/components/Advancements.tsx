@@ -266,7 +266,6 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 
 	return (
 		<section>
-			<h2>Advancements</h2>
 			<p className="server-rank">
 				{profile.name}: {myCount} of {total} ({percent(myCount)}%)
 				<span className="lb-group">

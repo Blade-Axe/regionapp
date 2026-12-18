@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import Head from "../components/Head";
 import Star from "../components/Star";
@@ -48,7 +48,7 @@ const CATEGORY_NAMES: Record<string, string> = {
 };
 
 // These groups show first. Other groups follow in the order of the server.
-const ORDER = ["total", "custom"];
+const ORDER = ["total"];
 
 const formatTicks = (ticks: number) => {
 	const minutes = Math.floor(ticks / 20 / 60);
@@ -92,6 +92,22 @@ function Rank({
 	const ref = useRef<HTMLTableCellElement>(null);
 	const show = hover || pinned;
 
+	const popRef = useRef<HTMLDivElement>(null);
+
+	// Opens the box upward when it does not fit below the button.
+	useLayoutEffect(() => {
+		const cell = ref.current;
+		const pop = popRef.current;
+		if (!show || !cell || !pop) return;
+		pop.classList.remove("up");
+		const box = pop.getBoundingClientRect();
+		const navBottom = document.querySelector(".nav")?.getBoundingClientRect().bottom ?? 0;
+		const roomAbove = cell.getBoundingClientRect().top - navBottom;
+		if (box.bottom > window.innerHeight && roomAbove > box.height + 4) {
+			pop.classList.add("up");
+		}
+	}, [show]);
+
 	// A pinned box closes on a click outside of it or on Escape.
 	useEffect(() => {
 		if (!pinned) return;
@@ -124,7 +140,7 @@ function Rank({
 				#{entry.rank} globally
 			</button>
 			{show && (
-				<div className="rank-pop" role="tooltip">
+				<div ref={popRef} className="rank-pop" role="tooltip">
 					{entry.above ? (
 						<>
 							<div>Above {player}:</div>
@@ -243,7 +259,12 @@ function User() {
 				</p>
 			)}
 
-			{(profile.whitelisted || showStats) && <Advancements profile={profile} />}
+			{(profile.whitelisted || showStats) && (
+				<details className="adv-fold" open>
+					<summary>Advancements</summary>
+					<Advancements profile={profile} />
+				</details>
+			)}
 
             <div className="user-sort">
 				<button

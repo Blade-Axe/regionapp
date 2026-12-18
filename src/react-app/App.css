@@ -670,3 +670,13 @@
 	display: grid;
 	gap: 0.5rem;
 }
+.rank-pop.up {
+	top: auto;
+	bottom: calc(100% + 0.25rem);
+}
+.adv-fold > summary {
+	cursor: pointer;
+	font-size: 1.5em;
+	font-weight: bold;
+	margin: 1rem 0;
+}

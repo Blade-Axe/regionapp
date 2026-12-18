@@ -550,6 +550,14 @@ export class McStatus extends DurableObject<Env> {
 		};
 	}
 
+	// The names of the whitelisted players, for the compare list.
+	getNames(): string[] {
+		return this.loadEveryone()
+			.filter((p) => !this.unlisted.has(p.uuid.replace(/-/g, "").toLowerCase()))
+			.map((p) => p.name)
+			.sort((a, b) => a.localeCompare(b));
+	}
+
 	// All statistics of one player, each with its rank among all players.
 	getProfile(name: string) {
 		const all = this.loadEveryone();
