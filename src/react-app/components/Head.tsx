@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
+const STEVE = "/skins/steve.png";
 
 function loadSkin(src: string): Promise<HTMLImageElement | null> {
 	const cached = imageCache.get(src);
@@ -25,12 +26,32 @@ function Head({ src, grey = false }: { src: string | null; grey?: boolean }) {
 	useEffect(() => {
 		const ctx = ref.current?.getContext("2d");
 		if (!ctx) return;
-		ctx.clearRect(0, 0, 8, 8);
-		if (!src) return;
 		let cancelled = false;
 
+		// Draws the whole Steve picture, made smaller to fit the 8 by 8 canvas.
+		const drawSteve = () =>
+			loadSkin(STEVE).then((image) => {
+				if (cancelled || !image) return;
+				ctx.clearRect(0, 0, 8, 8);
+				ctx.imageSmoothingEnabled = true;
+				ctx.imageSmoothingQuality = "high";
+				ctx.drawImage(image, 0, 0, 8, 8);
+			});
+
+		ctx.clearRect(0, 0, 8, 8);
+		if (!src) {
+			void drawSteve();
+			return () => {
+				cancelled = true;
+			};
+		}
+
 		void loadSkin(src).then((image) => {
-			if (cancelled || !image) return;
+			if (cancelled) return;
+			if (!image) {
+				void drawSteve();
+				return;
+			}
 			ctx.imageSmoothingEnabled = false;
 			ctx.clearRect(0, 0, 8, 8);
 			ctx.drawImage(image, 8, 8, 8, 8, 0, 0, 8, 8);
@@ -42,8 +63,7 @@ function Head({ src, grey = false }: { src: string | null; grey?: boolean }) {
 			cancelled = true;
 		};
 	}, [src]);
-
-		return (
+	return (
 		<canvas
 			ref={ref}
 			className={grey ? "head grey" : "head"}

@@ -4,6 +4,7 @@ import Head from "../components/Head";
 import Star from "../components/Star";
 import { useTitle } from "../hooks/useTitle";
 import Advancements, { type AdvProfile } from "../components/Advancements";
+import { useFavicon } from "../hooks/useFavicon";
 
 type Entry = {
 	value: number;
@@ -79,6 +80,8 @@ const pretty = (key: string) => {
 // Builds the link to the leaderboard with one column. The key is "category:id".
 const statLink = (category: string, key: string) =>
 	`/stats?${new URLSearchParams({ columns: `${category}:${key}` }).toString()}`;
+
+const STEVE = "/skins/steve.png";
 
 function Rank({
 	entry,
@@ -188,6 +191,16 @@ function User() {
 					? `The Region - ${name}`
 					: "The Region",
 	);
+
+	const faviconSkin =
+	status === "ok" &&
+	profile &&
+	profile.name.toLowerCase() === name?.toLowerCase()
+		? profile.skin
+			? `/api/skin/${profile.skin}`
+			: "/skins/steve.png"
+		: null;
+	useFavicon(faviconSkin, faviconSkin === STEVE);
 
 	useEffect(() => {
 		if (!name) return;
