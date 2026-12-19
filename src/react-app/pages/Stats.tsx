@@ -44,6 +44,12 @@ function formatMetric(kind: Kind, value: number) {
 	return value.toLocaleString();
 }
 
+// Columns where the lowest value is the best. The first click sorts from low to high.
+const LOW_FIRST = new Set(["total:first_joined"]);
+
+const defaultDir = (key: string | null): "asc" | "desc" =>
+	key === "rank" || (key !== null && LOW_FIRST.has(key)) ? "asc" : "desc";
+
 function Picker({
 	title,
 	onPick,
@@ -107,7 +113,7 @@ function Stats() {
 	const raw = params.get("columns");
 	// The array stays the same until the URL text changes. The fetch effect needs this.
 	const custom = useMemo(() => parseColumns(raw), [raw]);
-	const [dir, setDir] = useState<"desc" | "asc">("desc");
+	const [dirChoice, setDirChoice] = useState<"desc" | "asc" | null>(null);
 	const [sort, setSort] = useState<string | null>(null);
 	const [board, setBoard] = useState<Board | null>(null);
 	const [error, setError] = useState(false);
@@ -138,6 +144,8 @@ function Stats() {
 				? sort
 				: (board?.columns[0]?.key ?? null);
 
+	const dir = dirChoice ?? defaultDir(sortKey);
+
 	// The browser sorts the rows. A click on a header makes no request.
 	const sortedRows = useMemo(() => {
 		if (!board || !sortKey) return [];
@@ -152,30 +160,39 @@ function Stats() {
 		}
 		const index = board.columns.findIndex((c) => c.key === sortKey);
 		const sign = dir === "desc" ? 1 : -1;
-		return [...board.rows].sort(
-			(a, b) =>
-				sign * (b.values[index] - a.values[index]) || a.name.localeCompare(b.name),
-		);
+		const lowFirst = LOW_FIRST.has(sortKey);
+		// An unknown date (0) counts as the highest value, so it comes last when you sort low to high.
+		const valueOf = (r: Row) => {
+			const v = r.values[index];
+			return lowFirst && v === 0 ? Infinity : v;
+		};
+		return [...board.rows].sort((a, b) => {
+			const x = valueOf(a);
+			const y = valueOf(b);
+			if (x === y) return a.name.localeCompare(b.name);
+			return sign * (y > x ? 1 : -1);
+		});
 	}, [board, sortKey, dir]);
 
 	const sortBy = (key: string) => {
 		if (key === sortKey) {
-			setDir((d) => (d === "desc" ? "asc" : "desc"));
+			setDirChoice(dir === "desc" ? "asc" : "desc");
 		} else {
 			setSort(key);
-			setDir(key === "rank" ? "asc" : "desc");
+			setDirChoice(null);
 		}
 	};
 
 	const updateColumns = (next: string[] | null) => {
 		if (!next || (sort && sort !== "rank" && !next.includes(sort))) {
 			setSort(null);
-			setDir("desc");
+			setDirChoice(null);
 		}
 		setParams(next ? { columns: next.join(",") } : {});
 	};
 
-	const bestFirst = sortKey === "rank" ? dir === "asc" : dir === "desc";
+	const lowIsBest = sortKey === "rank" || (sortKey !== null && LOW_FIRST.has(sortKey));
+	const bestFirst = lowIsBest ? dir === "asc" : dir === "desc";
 	const listedCount = sortedRows.filter((r) => r.whitelisted).length;
 
 	const listedRanks = useMemo(() => {
