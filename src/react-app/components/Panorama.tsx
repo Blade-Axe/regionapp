@@ -105,6 +105,38 @@ function Panorama() {
 		};
 	}, []);
 
+	// Keeps the button above the footer.
+	useEffect(() => {
+		const footer = document.querySelector(".footer");
+		if (!footer) return;
+		let frame = 0;
+
+		const update = () => {
+			frame = 0;
+			// How many pixels of the footer are on the screen.
+			const lift = Math.max(0, window.innerHeight - footer.getBoundingClientRect().top);
+			document.documentElement.style.setProperty("--footer-lift", `${lift}px`);
+		};
+		const schedule = () => {
+			if (!frame) frame = requestAnimationFrame(update);
+		};
+
+		update();
+		window.addEventListener("scroll", schedule, { passive: true });
+		window.addEventListener("resize", schedule);
+		// The page height changes when new content loads.
+		const observer = new ResizeObserver(schedule);
+		observer.observe(document.body);
+
+		return () => {
+			window.removeEventListener("scroll", schedule);
+			window.removeEventListener("resize", schedule);
+			observer.disconnect();
+			cancelAnimationFrame(frame);
+			document.documentElement.style.removeProperty("--footer-lift");
+		};
+	}, []);
+
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;

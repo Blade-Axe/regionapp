@@ -4,6 +4,8 @@ import { McPixelButton } from "../components/mc-ui";
 import { Link, useSearchParams } from "react-router";
 import Star from "../components/Star";
 import { useTitle } from "../hooks/useTitle";
+import OnlineDot from "../components/OnlineDot";
+import { presenceLines, seenText, shortId, usePresence } from "../hooks/usePresence";
 
 type Kind = "time" | "distance" | "tenths" | "count" | "date";
 type Meta = { key: string; label: string; group: string; kind: Kind };
@@ -119,6 +121,7 @@ function Stats() {
 	const [error, setError] = useState(false);
 	const [picker, setPicker] = useState<PickerTarget | null>(null);
 	const [showUnlisted, setShowUnlisted] = useState(false);
+	const presence = usePresence();
 
 	useEffect(() => {
 		const params = new URLSearchParams();
@@ -146,12 +149,32 @@ function Stats() {
 
 	const dir = dirChoice ?? defaultDir(sortKey);
 
+	const liveRows = useMemo(() => {
+		if (!board) return [];
+		const seenAt = board.columns.findIndex((c) => c.key === "total:last_seen");
+		const joinedAt = board.columns.findIndex((c) => c.key === "total:last_joined");
+		if (!presence.ready || (seenAt === -1 && joinedAt === -1)) return board.rows;
+		return board.rows.map((row) => {
+			const id = shortId(row.uuid);
+			const values = [...row.values];
+			if (seenAt !== -1) {
+				values[seenAt] = presence.online.has(id)
+					? Number.MAX_SAFE_INTEGER
+					: (presence.lastSeen[id] ?? values[seenAt]);
+			}
+			if (joinedAt !== -1) {
+				values[joinedAt] = presence.lastJoined[id] ?? values[joinedAt];
+			}
+			return { ...row, values };
+		});
+	}, [board, presence]);
+
 	// The browser sorts the rows. A click on a header makes no request.
 	const sortedRows = useMemo(() => {
 		if (!board || !sortKey) return [];
 		if (sortKey === "rank") {
 			const sign = dir === "asc" ? 1 : -1;
-			return [...board.rows].sort((a, b) => {
+			return [...liveRows].sort((a, b) => {
 				if (a.rank === 0 && b.rank === 0) return a.name.localeCompare(b.name);
 				if (a.rank === 0) return 1;
 				if (b.rank === 0) return -1;
@@ -166,13 +189,13 @@ function Stats() {
 			const v = r.values[index];
 			return lowFirst && v === 0 ? Infinity : v;
 		};
-		return [...board.rows].sort((a, b) => {
+		return [...liveRows].sort((a, b) => {
 			const x = valueOf(a);
 			const y = valueOf(b);
 			if (x === y) return a.name.localeCompare(b.name);
 			return sign * (y > x ? 1 : -1);
 		});
-	}, [board, sortKey, dir]);
+	}, [board, liveRows, sortKey, dir]);
 
 	const sortBy = (key: string) => {
 		if (key === sortKey) {
@@ -379,19 +402,31 @@ function Stats() {
 									<td>{row.whitelisted ? listedRanks.get(row.uuid) : "-"}</td>
 									<td>
 										<div className="lb-player">
-											<Head
-												src={row.skin ? `/api/skin/${row.skin}` : null}
-												grey={!row.whitelisted}
+											<OnlineDot
+												online={presence.online.has(shortId(row.uuid))}
+												title={seenText(presence, row.uuid)}
+												lines={presenceLines(presence, row.uuid)}
 											/>
-											<Link to={`/user/${encodeURIComponent(row.name)}`} className="lb-name">
-												{row.name} <Star uuid={row.uuid} />
+											<Link to={`/user/${encodeURIComponent(row.name)}`} className="lb-name lb-link">
+												<Head
+													src={row.skin ? `/api/skin/${row.skin}` : null}
+													grey={!row.whitelisted}
+												/>
+												<span>
+													{row.name} <Star uuid={row.uuid} />
+												</span>
 											</Link>
 										</div>
 									</td>
 									{row.values.map((value, i) => {
-										const text = formatMetric(board.columns[i].kind, value);
+										const col = board.columns[i];
+										const text =
+											col.key === "total:last_seen" &&
+											presence.online.has(shortId(row.uuid))
+												? "Online"
+												: formatMetric(col.kind, value);
 										return (
-											<td key={board.columns[i].key}>
+											<td key={col.key}>
 												{row.whitelisted ? text : <s>{text}</s>}
 											</td>
 										);

@@ -5,6 +5,8 @@ import Star from "../components/Star";
 import { useTitle } from "../hooks/useTitle";
 import Advancements, { type AdvProfile } from "../components/Advancements";
 import { useFavicon } from "../hooks/useFavicon";
+import OnlineDot from "../components/OnlineDot";
+import { seenText, shortId, usePresence } from "../hooks/usePresence";
 
 type Entry = {
 	value: number;
@@ -181,6 +183,7 @@ function User() {
 	const [status, setStatus] = useState<"loading" | "ok" | "missing" | "error">("loading");
     const [sortMode, setSortMode] = useState<"value" | "rank">("value");
 	const [showStats, setShowStats] = useState(false);
+	const presence = usePresence();
 
 	useTitle(
 		status === "ok" && profile && profile.name.toLowerCase() === name?.toLowerCase()
@@ -237,6 +240,12 @@ function User() {
 		);
 	}
 
+	const id = shortId(profile.uuid);
+	const online = presence.online.has(id);
+	const lastJoined = presence.lastJoined[id] ?? profile.lastJoined;
+	const lastSeen = presence.lastSeen[id] ?? profile.lastSeen;
+	const statusLabel = !presence.ready ? "Status unknown" : online ? "Online" : "Offline";
+
 	const categories = Object.keys(profile.stats).sort((a, b) => {
 		const ia = ORDER.indexOf(a);
 		const ib = ORDER.indexOf(b);
@@ -258,19 +267,23 @@ function User() {
 			<p>
 				<Link to="/stats">Back to the leaderboard</Link>
 			</p>
+			<p className="lb-player" style={{ justifyContent: "center" }}>
+				<OnlineDot online={online} title={seenText(presence, profile.uuid)} />
+				{statusLabel}
+			</p>
 			{profile.firstJoined && (
 				<p className="lb-note">
 					First joined: {new Date(profile.firstJoined).toLocaleString()}
 				</p>
 			)}
-			{profile.lastJoined && (
+			{lastJoined && (
 				<p className="lb-note">
-					Last joined: {new Date(profile.lastJoined).toLocaleString()}
+					Last joined: {new Date(lastJoined).toLocaleString()}
 				</p>
 			)}
-			{profile.lastSeen && (
+			{(online || lastSeen) && (
 				<p className="lb-note">
-					Last seen: {new Date(profile.lastSeen).toLocaleString()}
+					Last seen: {online || !lastSeen ? "now" : new Date(lastSeen).toLocaleString()}
 				</p>
 			)}
 			{!profile.whitelisted && (

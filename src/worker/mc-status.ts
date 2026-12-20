@@ -368,6 +368,48 @@ export class McStatus extends DurableObject<Env> {
 		}
 	}
 
+	// Sets last joined and last seen from the change of the live player list.
+	// The lists in memory change at once. The stored values follow.
+	private trackPresence(before: McState, after: McState): Promise<unknown> {
+		const now = Date.now();
+		const idsOf = (s: McState) =>
+			new Set(s.players.list.map((p) => p.uuid.replace(/-/g, "").toLowerCase()));
+		const was = idsOf(before);
+		const is = idsOf(after);
+
+		let joined = false;
+		// A join counts only when the server was online before.
+		if (before.online) {
+			for (const id of is) {
+				if (!was.has(id)) {
+					this.lastJoined.set(id, now);
+					joined = true;
+				}
+			}
+		}
+		let left = false;
+		for (const id of was) {
+			if (!is.has(id)) {
+				this.lastSeen.set(id, now);
+				left = true;
+			}
+		}
+
+		const puts: Promise<void>[] = [];
+		if (joined) puts.push(this.ctx.storage.put("lastJoined", Object.fromEntries(this.lastJoined)));
+		if (left) puts.push(this.ctx.storage.put("lastSeen", Object.fromEntries(this.lastSeen)));
+		return Promise.all(puts);
+	}
+
+	// The text that goes to the pages. It holds the state and the two time lists.
+	private message(state: McState): string {
+		return JSON.stringify({
+			...state,
+			lastSeen: Object.fromEntries(this.lastSeen),
+			lastJoined: Object.fromEntries(this.lastJoined),
+		});
+	}
+
 	// Reads all rows one time. Later calls use the copy in memory.
 	private loadAdv(): Map<string, Done> {
 		if (!this.advAll) {
@@ -711,8 +753,9 @@ export class McStatus extends DurableObject<Env> {
 		}
 
 		if (JSON.stringify(this.state) !== JSON.stringify(next)) {
+			const puts = this.trackPresence(this.state, next);
 			this.state = next;
-			await this.ctx.storage.put("state", next);
+			await Promise.all([this.ctx.storage.put("state", next), puts]);
 			this.broadcast(next);
 		}
 		if (next.online) {
@@ -730,7 +773,7 @@ export class McStatus extends DurableObject<Env> {
 		const pair = new WebSocketPair();
 		const [client, server] = Object.values(pair);
 		this.ctx.acceptWebSocket(server);
-		server.send(JSON.stringify(await this.getState()));
+		server.send(this.message(await this.getState()));
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
@@ -743,7 +786,7 @@ export class McStatus extends DurableObject<Env> {
 	}
 
 	private broadcast(state: McState): void {
-		const message = JSON.stringify(state);
+		const message = this.message(state);
 		for (const ws of this.ctx.getWebSockets()) {
 			try {
 				ws.send(message);
