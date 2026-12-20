@@ -686,10 +686,15 @@
 
 .panorama {
 	position: fixed;
-	inset: 0;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 100vh;
+	height: 100lvh;
 	overflow: hidden;
 	pointer-events: none;
 	z-index: -1;
+	transform: translateZ(0);
 }
 
 .panorama::after {
