@@ -202,6 +202,7 @@
 	margin: 2rem auto;
 	padding: 1rem 1.5rem;
 	border: 1px solid var(--border);
+	background-color: var(--surface-trans);
 }
 
 .mc-motd {
@@ -231,6 +232,7 @@
 }
 
 .lb {
+	border-inline: 1px solid var(--border);
 	width: 100%;
 	border-collapse: collapse;
 	text-align: left;
@@ -238,7 +240,8 @@
 
 .lb th,
 .lb td {
-	background-color: var(--button-bg);
+	
+	background-color: var(--surface-trans);
 	padding: 0.5rem 0.75rem;
 	border-bottom: 1px solid var(--nav-border);
 	white-space: nowrap;
@@ -679,4 +682,60 @@
 	font-size: 1.5em;
 	font-weight: bold;
 	margin: 1rem 0;
+}
+.panorama {
+	position: fixed;
+	inset: 0;
+	z-index: -1;
+	overflow: hidden;
+	pointer-events: none;
+	perspective: 50vmax;
+}
+
+.panorama-cube {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 100vmax;
+	height: 100vmax;
+	margin: -50vmax 0 0 -50vmax;
+	transform-style: preserve-3d;
+	animation: panorama-spin 180s linear infinite;
+}
+
+.panorama-face {
+	position: absolute;
+	/* The faces are 2px too big. This hides thin lines between them. */
+	inset: -1px;
+	background-size: 100% 100%;
+	backface-visibility: hidden;
+}
+
+.panorama-face-0 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-0); transform: translateZ(-50vmax); }
+.panorama-face-1 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-1); transform: rotateY(-90deg) translateZ(-50vmax); }
+.panorama-face-2 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-2); transform: rotateY(180deg) translateZ(-50vmax); }
+.panorama-face-3 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-3); transform: rotateY(90deg) translateZ(-50vmax); }
+.panorama-face-4 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-4); transform: rotateX(-90deg) translateZ(-50vmax); }
+.panorama-face-5 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-5); transform: rotateX(90deg) translateZ(-50vmax); }
+
+@keyframes panorama-spin {
+	from { transform: translateZ(50vmax) rotateX(-8deg) rotateY(0deg); }
+	to { transform: translateZ(50vmax) rotateX(-8deg) rotateY(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.panorama-cube {
+		animation: none;
+	}
+}
+.panorama.paused .panorama-cube {
+	animation-play-state: paused;
+}
+
+.panorama-toggle.panorama-toggle {
+	position: fixed;
+	right: 1rem;
+	bottom: 1rem;
+	z-index: 90;
+	min-width: 5.5rem;
 }

@@ -4,13 +4,14 @@
 	--bg: #2e2e2e;
 	--text: rgba(255, 255, 255, 0.87);
 	--surface: #292929;
+	--surface-trans: #292929b7;
 	--border: #3a3a3a;
 	--accent: #ffaa00;
 	--link: #5555ff;
 	--link-hover: #ffffff;
 	--button-bg: rgba(128, 128, 128, 0.15);
 	--button-border-hover: #ffaa00;
-	--muted: #888888;
+	--muted: #9a9a9a;
 	--motd-bg: #1e1e1e;
 	--motd-text: #ffffff;
 	--icon-filter: invert(1);
@@ -18,6 +19,13 @@
 	--pixel-btn-text: #fff;
 	--pixel-btn-text-active: #ffff55;
 	--pixel-btn-image: url("/buttons/button.png");
+	--panorama-dim: rgba(0, 0, 0, 0.55);
+	--pano-0: url("/panorama/night/panorama_0.webp");
+	--pano-1: url("/panorama/night/panorama_1.webp");
+	--pano-2: url("/panorama/night/panorama_2.webp");
+	--pano-3: url("/panorama/night/panorama_3.webp");
+	--pano-4: url("/panorama/night/panorama_4.webp");
+	--pano-5: url("/panorama/night/panorama_5.webp");
 }
 
 /* Other themes: override only the tokens that change. */
@@ -26,7 +34,9 @@
 	--bg: #ffffff;
 	--text: #213547;
 	--surface: #ffffff;
+	--surface-trans: #ffffffb7;
 	--border: #dddddd;
+	--muted: #666666;
 	--accent: #aa00aa;
 	--button-border-hover: #aa00aa;
 	--link-hover: #000000;
@@ -34,6 +44,13 @@
 	--pixel-btn-text: #213547;
 	--pixel-btn-text-active: #6200D6;
 	--pixel-btn-image: url("/buttons/light_button.png");
+	--panorama-dim: rgba(255, 255, 255, 0.65);
+	--pano-0: url("/panorama/day/panorama_0.webp");
+	--pano-1: url("/panorama/day/panorama_1.webp");
+	--pano-2: url("/panorama/day/panorama_2.webp");
+	--pano-3: url("/panorama/day/panorama_3.webp");
+	--pano-4: url("/panorama/day/panorama_4.webp");
+	--pano-5: url("/panorama/day/panorama_5.webp");
 }
 
 /* Example values. Change them as you need. */
@@ -42,6 +59,7 @@
 	--bg: #f3f6ec;
 	--text: #1f3a29;
 	--surface: #93d0ae;
+	--surface-trans: #93d0aeb7;
 	--border: #3fb37f;
 	--accent: #aa00aa;
 	--button-border-hover: #aa00aa;
@@ -51,18 +69,41 @@
 	--pixel-btn-text: #1f3a29;
 	--pixel-btn-text-active: #002EE6;
 	--pixel-btn-image: url("/buttons/light_button.png");
+	--panorama-dim: rgba(243, 246, 236, 0.6);
+	--pano-0: url("/panorama/overworld/panorama_0.webp");
+	--pano-1: url("/panorama/overworld/panorama_1.webp");
+	--pano-2: url("/panorama/overworld/panorama_2.webp");
+	--pano-3: url("/panorama/overworld/panorama_3.webp");
+	--pano-4: url("/panorama/overworld/panorama_4.webp");
+	--pano-5: url("/panorama/overworld/panorama_5.webp");
 }
 :root[data-theme="underground"]{
     color-scheme: dark;
     --bg: #1a2227;
     --text: #dfe8e4;
     --surface: #12201a;
+	--surface-trans: #12201ab7;
+	--panorama-dim: rgba(10, 18, 22, 0.6);
+	--pano-0: url("/panorama/underground/panorama_0.webp");
+	--pano-1: url("/panorama/underground/panorama_1.webp");
+	--pano-2: url("/panorama/underground/panorama_2.webp");
+	--pano-3: url("/panorama/underground/panorama_3.webp");
+	--pano-4: url("/panorama/underground/panorama_4.webp");
+	--pano-5: url("/panorama/underground/panorama_5.webp");
 }
 :root[data-theme="nether"]{
     color-scheme: dark;
     --bg: #221619;
     --text: #f1ddd4;
     --surface: #2a140b;
+	--surface-trans: #2a140bb7;
     --accent: #e18a57;
     --button-border-hover: #e18a57;
+	--panorama-dim: rgba(34, 22, 25, 0.55);
+	--pano-0: url("/panorama/nether/panorama_0.webp");
+	--pano-1: url("/panorama/nether/panorama_1.webp");
+	--pano-2: url("/panorama/nether/panorama_2.webp");
+	--pano-3: url("/panorama/nether/panorama_3.webp");
+	--pano-4: url("/panorama/nether/panorama_4.webp");
+	--pano-5: url("/panorama/nether/panorama_5.webp");
 }

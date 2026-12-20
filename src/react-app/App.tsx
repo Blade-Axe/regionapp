@@ -6,10 +6,12 @@ import About from "./pages/About";
 import Stats from "./pages/Stats";
 import User from "./pages/User";
 import UiKit from "./pages/UiKit";
+import Panorama from "./components/Panorama";
 
 function App() {
 	return (
 		<BrowserRouter>
+			<Panorama />
 			<Nav />
 			<main className="page">
 				<Routes>
