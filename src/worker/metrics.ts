@@ -1,7 +1,7 @@
-export type Kind = "time" | "distance" | "tenths" | "count" | "date";
+export type Kind = "time" | "distance" | "tenths" | "count" | "date" | "score";
 export type Groups = Record<string, Record<string, number>>;
 export type Flat = Record<string, number>;
-export type Meta = { key: string; label: string; group: string; kind: Kind };
+export type Meta = { key: string; label: string; group: string; kind: Kind; possible?: number };
 
 const NAMES: Record<string, string> = {
 	jump: "Jumps",
@@ -152,6 +152,9 @@ const custom = (
 	label = nameOf(id),
 ): Meta => ({ key: `custom:${id}`, label, group, kind });
 
+// One score statistic for each category that has a rank on the user page.
+const RANKED: [string, string][] = [["custom", "General"], ...Object.entries(GROUPS)];
+
 export const BUILTIN: Meta[] = [
 	...TIME.map((id) => custom(id, "Time", "time")),
 	{ key: "total:days", label: "In-game days played", group: "Time", kind: "count" },
@@ -171,6 +174,13 @@ export const BUILTIN: Meta[] = [
 		label,
 		group: "Totals",
 		kind: "count",
+	})),
+	{ key: "total:advancements", label: "Advancements", group: "Rankings", kind: "count" },
+	...RANKED.map(([id, label]): Meta => ({
+		key: `score:${id}`,
+		label: `${label} stats`,
+		group: "Rankings",
+		kind: "score",
 	})),
 ];
 

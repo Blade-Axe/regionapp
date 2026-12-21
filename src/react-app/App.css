@@ -512,27 +512,138 @@
 .lb-toggle-word > .is-hidden {
 	visibility: hidden;
 }
+.adv-board {
+	margin: 1rem 0 0;
+}
+
 .adv-tabs {
 	display: flex;
-	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 4px;
+	padding-left: 12px;
+	margin-bottom: -4px;
+	position: relative;
+	z-index: 2;
+}
+
+/* The doubled class wins over the global button rules in index.css. */
+.adv-tab.adv-tab {
+	position: relative;
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
 	justify-content: center;
+	width: 52px;
+	height: 44px;
+	padding: 0;
+	margin: 0 0 4px;
+	border: 4px solid var(--border);
+	border-bottom: none;
+	border-radius: 0;
+	background-color: color-mix(in srgb, var(--surface) 75%, var(--bg));
+	transition: none;
+	opacity: 0.85;
+}
+
+.adv-tab.adv-tab:hover {
+	border-color: var(--border);
+	opacity: 1;
+}
+
+.adv-tab.adv-tab.active {
+	height: 50px;
+	margin-bottom: 0;
+	padding-bottom: 4px;
+	background-color: var(--surface);
+	opacity: 1;
+	z-index: 3;
+}
+
+.adv-tab.adv-tab.active::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -2px;
+	height: 6px;
+	background-color: var(--surface);
+	pointer-events: none;
+}
+
+.adv-tab.adv-tab:focus,
+.adv-tab.adv-tab:focus-visible {
+	border: 4px solid var(--border);
+	border-bottom: none;
+}
+
+.adv-tab.adv-tab:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -4px;
+}
+
+.adv-tab.adv-tab:focus,
+.adv-tab.adv-tab:focus-visible {
+	border: 4px solid var(--border);
+	border-bottom: none;
+}
+
+.adv-tab.adv-tab:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -4px;
+}
+
+@media (max-width: 400px) {
+	.adv-tabs {
+		padding-left: 6px;
+	}
+	.adv-tab.adv-tab {
+		width: 46px;
+	}
+}
+
+.adv-box {
+	position: relative;
+	z-index: 1;
+	border: 4px solid var(--border);
+	background-color: var(--surface);
+	padding: 0 8px 8px;
+}
+
+.adv-box-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
 	gap: 0.5rem;
-	margin: 1rem 0;
+	padding: 0.45rem 0.25rem;
+	text-align: left;
+	font-weight: 600;
+}
+
+.adv-box-count {
+	color: var(--muted);
+	font-weight: 400;
 }
 
 .adv-window {
 	position: relative;
 	overflow: hidden;
-	border: 4px solid var(--border);
+	border: 3px solid var(--border);
 	background-color: var(--bg);
-	background-image:
-		linear-gradient(45deg, rgba(128, 128, 128, 0.12) 25%, transparent 25%),
-		linear-gradient(-45deg, rgba(128, 128, 128, 0.12) 25%, transparent 25%);
+	background-repeat: repeat;
 	background-size: 32px 32px;
+	image-rendering: pixelated;
 	cursor: grab;
 	touch-action: none;
 	user-select: none;
 	text-align: left;
+}
+
+.adv-window::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.22);
+	pointer-events: none;
 }
 
 .adv-window:active {
@@ -543,6 +654,7 @@
 	position: absolute;
 	left: 0;
 	top: 0;
+	z-index: 1;
 }
 
 .adv-lines {
@@ -553,11 +665,19 @@
 	pointer-events: none;
 }
 
+.adv-line-bg {
+	fill: none;
+	stroke: #000000;
+	stroke-width: 6;
+	stroke-linecap: square;
+}
+
 .adv-line {
 	fill: none;
 	stroke-width: 3;
+	stroke-linecap: square;
 }
-.adv-line-none { stroke: var(--border); }
+.adv-line-none { stroke: #b0b0b0; }
 .adv-line-me { stroke: #55ff55; }
 .adv-line-other { stroke: #5555ff; }
 .adv-line-both { stroke: #ffaa00; }
@@ -595,9 +715,42 @@
 	left: 0;
 	right: 0;
 	bottom: 0;
+	z-index: 2;
 	padding: 0.5rem 0.75rem;
 	background-color: var(--surface);
 	border-top: 2px solid var(--border);
+}
+
+.adv-window:active {
+	cursor: grabbing;
+}
+
+/* The doubled class wins over the global button rules in index.css. */
+.adv-node.adv-node {
+	position: absolute;
+	box-sizing: border-box;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: 3px solid var(--border);
+	border-radius: 0;
+	background-color: var(--surface);
+}
+.adv-node.adv-goal { border-radius: 14px; }
+.adv-node.adv-challenge {
+	outline: 2px dotted var(--accent);
+	outline-offset: 2px;
+}
+.adv-node.adv-me { border-color: #55ff55; }
+.adv-node.adv-other { border-color: #5555ff; }
+.adv-node.adv-both { border-color: #ffaa00; }
+.adv-node.adv-none .mc { filter: grayscale(1) brightness(0.6); }
+.adv-node.adv-node:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
 }
 
 .adv-actions {
@@ -769,4 +922,9 @@
 	color: var(--text);
 	border: 1px solid var(--accent);
 	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+.lb-rank-link:hover,
+.lb-rank-link:focus-visible {
+	color: var(--accent);
+	text-decoration: underline;
 }

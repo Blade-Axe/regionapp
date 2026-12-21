@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { EMPTY } from "./mc-status";
 import { legacyToHtml, stripCodes } from "./motd";
-import { DEFAULT_COLUMNS, describe, isKey } from "./metrics";
+import { DEFAULT_COLUMNS, isKey } from "./metrics";
 import { normalizeId, parseSkins } from "./skins";
 import { seedDev } from "./dev-seed";
 
@@ -173,10 +173,9 @@ app.get("/api/leaderboard", (c) => {
 	}
 	return cached(c, 60, async () => {
 		const keys = requested.length > 0 ? requested : DEFAULT_COLUMNS; //uses default columns on load
-		return c.json({
-			columns: keys.map((key) => describe(key)),
-			rows: await c.env.MC_STATUS.getByName("main").getLeaderboard(keys),
-		});
+		const stub = c.env.MC_STATUS.getByName("main");
+		const [columns, rows] = await Promise.all([stub.getColumns(keys), stub.getLeaderboard(keys)]);
+		return c.json({ columns, rows });
 	});
 });
 

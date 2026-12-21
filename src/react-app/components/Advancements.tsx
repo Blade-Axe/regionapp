@@ -1,22 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { useSearchParams } from "react-router";
+import {
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+	type PointerEvent as ReactPointerEvent,
+} from "react";
+import { Link, useSearchParams } from "react-router";
 import { McPixelButton } from "./mc-ui";
+import {
+	loadDefs,
+	loadNames,
+	tabBackground,
+	useAdvancementBackgrounds,
+	type AdvDefs,
+} from "../hooks/useAdvancements";
 
-type Item = {
-	parent: string | null;
-	tab: string;
-	title: string;
-	description: string;
-	icon: string;
-	frame: string;
-	hidden: boolean;
-	x: number;
-	y: number;
-};
-type Defs = {
-	tabs: { id: string; title: string; icon: string }[];
-	items: Record<string, Item>;
-};
 type Done = Record<string, number>;
 type Mark = "me" | "other" | "both" | "none";
 type Offset = { x: number; y: number };
@@ -30,7 +29,7 @@ const STEP_X = 64;
 const STEP_Y = 52;
 const NODE = 40;
 const HEIGHT = 420;
-const START: Offset = { x: 24, y: HEIGHT / 2 - NODE / 2 };
+const START: Offset = { x: 0, y: HEIGHT / 2 - NODE / 2 };
 
 const iconClass = (icon: string) => `mc mc-${icon.replace(/_/g, "-")} mc-xl`;
 
@@ -44,51 +43,17 @@ const markOf = (id: string, me: Done, other: Done | null): Mark => {
 const day = (ms: number | undefined) =>
 	ms ? new Date(ms).toLocaleString() : "date unknown";
 
-let defsCache: Promise<Defs> | null = null;
-function loadDefs(): Promise<Defs> {
-	if (!defsCache) {
-		defsCache = fetch("/advancements.json")
-			.then((res) => {
-				if (!res.ok) throw new Error("Bad response");
-				return res.json() as Promise<Defs>;
-			})
-			.catch((err) => {
-				defsCache = null;
-				throw err;
-			});
-	}
-	return defsCache;
-}
-
-let namesCache: Promise<string[]> | null = null;
-let namesLoadedAt = 0;
-function loadNames(): Promise<string[]> {
-	if (!namesCache || Date.now() - namesLoadedAt > 60_000) {
-		namesLoadedAt = Date.now();
-		namesCache = fetch("/api/names")
-			.then((res) => {
-				if (!res.ok) throw new Error("Bad response");
-				return res.json() as Promise<{ names: string[] }>;
-			})
-			.then((data) => data.names)
-			.catch(() => {
-				namesLoadedAt = 0;
-				return [];
-			});
-	}
-	return namesCache;
-}
-
 function Advancements({ profile }: { profile: AdvProfile }) {
 	const [params, setParams] = useSearchParams();
 	const vs = params.get("vs");
-	const [defs, setDefs] = useState<Defs | null>(null);
+	const [defs, setDefs] = useState<AdvDefs | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [names, setNames] = useState<string[]>([]);
 	const [other, setOther] = useState<AdvProfile | null>(null);
 	const [bad, setBad] = useState<string | null>(null);
 	const [tab, setTab] = useState<string | null>(null);
 	const [offsets, setOffsets] = useState<Record<string, Offset>>({});
+	const [viewWidth, setViewWidth] = useState(0);
 	const [picked, setPicked] = useState<string | null>(null);
 	const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 	const windowRef = useRef<HTMLDivElement>(null);
@@ -102,6 +67,8 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 		y: number;
 		moved: boolean;
 	} | null>(null);
+
+	useAdvancementBackgrounds();
 
 	useEffect(() => {
 		let stale = false;
@@ -148,6 +115,16 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 			stale = true;
 		};
 	}, [vs]);
+
+	useLayoutEffect(() => {
+		const el = windowRef.current;
+		if (!el) return;
+		const update = () => setViewWidth(el.clientWidth);
+		update();
+		const ro = new ResizeObserver(update);
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [defs]);
 
 	const active =
 		vs && other && other.name.toLowerCase() === vs.toLowerCase() ? other : null;
@@ -201,6 +178,29 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 		[defs, ids, tabId, visible],
 	);
 
+	const defaultOffset = useMemo<Offset>(() => {
+		if (!defs || tabIds.length === 0 || viewWidth === 0) return START;
+		let minX = Infinity;
+		let maxX = -Infinity;
+		let minY = Infinity;
+		let maxY = -Infinity;
+		for (const id of tabIds) {
+			const item = defs.items[id];
+			const left = item.x * STEP_X;
+			const top = item.y * STEP_Y;
+			if (left < minX) minX = left;
+			if (left + NODE > maxX) maxX = left + NODE;
+			if (top < minY) minY = top;
+			if (top + NODE > maxY) maxY = top + NODE;
+		}
+		const centerX = (minX + maxX) / 2;
+		const centerY = (minY + maxY) / 2;
+		return {
+			x: Math.round(viewWidth / 2 - centerX),
+			y: Math.round(HEIGHT / 2 - centerY),
+		};
+	}, [defs, tabIds, viewWidth]);
+
 	const grouped = useMemo(() => {
 		const specs = them
 			? [
@@ -219,8 +219,10 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 	if (!defs) return <p>Loading advancements...</p>;
 
 	const percent = (n: number) => Math.round((n / total) * 100);
-	const offset = offsets[tabId] ?? START;
+	const offset = offsets[tabId] ?? defaultOffset;
 	const selected = picked && tabIds.includes(picked) ? defs.items[picked] : null;
+	const activeTabDef = defs.tabs.find((t) => t.id === tabId);
+	const activeTabCount = tabCounts[tabId] ?? { done: 0, total: 0 };
 
 	const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
 		drag.current = {
@@ -270,7 +272,10 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 				{profile.name}: {myCount} of {total} ({percent(myCount)}%)
 				<span className="lb-group">
 					{" "}
-					| Rank #{profile.advancements.rank} of {profile.advancements.players}
+					|{" "}
+					<Link to="/stats?columns=total:advancements" className="lb-group lb-rank-link">
+						Rank #{profile.advancements.rank} of {profile.advancements.players}
+					</Link>
 				</span>
 			</p>
 			{active && them && (
@@ -278,7 +283,10 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 					{active.name}: {themCount} of {total} ({percent(themCount)}%)
 					<span className="lb-group">
 						{" "}
-						| Rank #{active.advancements.rank} of {active.advancements.players}
+						|{" "}
+						<Link to="/stats?columns=total:advancements" className="lb-group lb-rank-link">
+							Rank #{active.advancements.rank} of {active.advancements.players}
+						</Link>
 					</span>
 				</p>
 			)}
@@ -301,94 +309,128 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 			</label>
 			{vs && bad === vs && <p className="lb-note">No player named {vs} was found.</p>}
 
-			<div className="adv-tabs">
-				{defs.tabs.map((t) => {
-					const count = tabCounts[t.id] ?? { done: 0, total: 0 };
-					return (
-						<McPixelButton
-							key={t.id}
-							size="sm"
-							active={t.id === tabId}
-							onClick={() => setTab(t.id)}
-						>
-							<span className={iconClass(t.icon)} aria-hidden="true"></span>
-							{t.title} {count.done}/{count.total}
-						</McPixelButton>
-					);
-				})}
-			</div>
-
-			<div
-				ref={windowRef}
-				className="adv-window"
-				style={{
-					height: HEIGHT,
-					backgroundPosition: `${offset.x}px ${offset.y}px`,
-				}}
-				onPointerDown={onDown}
-				onPointerMove={onMove}
-				onPointerUp={onUp}
-				onPointerCancel={onUp}
-			>
-				<div
-					ref={layerRef}
-					className="adv-layer"
-					style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
-				>
-					<svg className="adv-lines" width="1" height="1" aria-hidden="true">
-						{tabIds.map((id) => {
-							const item = defs.items[id];
-							const parent = item.parent ? defs.items[item.parent] : undefined;
-							if (!parent) return null;
-							const x1 = parent.x * STEP_X + NODE / 2;
-							const y1 = parent.y * STEP_Y + NODE / 2;
-							const x2 = item.x * STEP_X + NODE / 2;
-							const y2 = item.y * STEP_Y + NODE / 2;
-							const mid = (x1 + x2) / 2;
-							return (
-								<path
-									key={id}
-									d={`M${x1} ${y1}H${mid}V${y2}H${x2}`}
-									className={`adv-line adv-line-${markOf(id, me, them)}`}
-								/>
-							);
-						})}
-					</svg>
-					{tabIds.map((id) => {
-						const item = defs.items[id];
-						const mark = markOf(id, me, them);
+			<div className="adv-board">
+				<div className="adv-tabs" role="tablist" aria-label="Advancement categories">
+					{defs.tabs.map((t) => {
+						const count = tabCounts[t.id] ?? { done: 0, total: 0 };
+						const isActive = t.id === tabId;
+						const label = `${t.title} (${count.done}/${count.total})`;
 						return (
 							<button
-								key={id}
+								key={t.id}
 								type="button"
-								className={`adv-node adv-${item.frame} adv-${mark}`}
-								style={{ left: item.x * STEP_X, top: item.y * STEP_Y }}
-								aria-label={`${item.title}: ${mark === "none" ? "locked" : "unlocked"}`}
-								onPointerEnter={() => setPicked(id)}
-								onFocus={() => setPicked(id)}
-								onClick={() => setPicked(id)}
+								role="tab"
+								aria-selected={isActive}
+								aria-label={label}
+								title={label}
+								className={`adv-tab${isActive ? " active" : ""}`}
+								onClick={() => setTab(t.id)}
 							>
-								<span className={iconClass(item.icon)} aria-hidden="true"></span>
+								<span className={iconClass(t.icon)} aria-hidden="true"></span>
 							</button>
 						);
 					})}
 				</div>
 
-				{selected && picked && (
-					<div className="adv-info">
-						<strong>{selected.title}</strong>
-						<div>{selected.description}</div>
-						<div className="lb-group">
-							{profile.name}: {picked in me ? `unlocked, ${day(me[picked])}` : "locked"}
-							{them && active && (
-								<>
-									{" | "}
-									{active.name}: {picked in them ? `unlocked, ${day(them[picked])}` : "locked"}
-								</>
-							)}
-						</div>
+				<div className="adv-box">
+					<div className="adv-box-header">
+						<span className="adv-box-title">{activeTabDef?.title ?? ""}</span>
+						<span className="adv-box-count">
+							{activeTabCount.done}/{activeTabCount.total}
+						</span>
 					</div>
-				)}
+
+					<div
+						ref={windowRef}
+						className="adv-window"
+						style={{
+							height: HEIGHT,
+							backgroundImage: `url("${tabBackground(tabId)}")`,
+							backgroundPosition: `${offset.x}px ${offset.y}px`,
+						}}
+						onPointerDown={onDown}
+						onPointerMove={onMove}
+						onPointerUp={onUp}
+						onPointerCancel={onUp}
+					>
+						<div
+							ref={layerRef}
+							className="adv-layer"
+							style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
+						>
+							<svg className="adv-lines" width="1" height="1" aria-hidden="true">
+								{tabIds.map((id) => {
+									const item = defs.items[id];
+									const parent = item.parent ? defs.items[item.parent] : undefined;
+									if (!parent) return null;
+									const x1 = parent.x * STEP_X + NODE / 2;
+									const y1 = parent.y * STEP_Y + NODE / 2;
+									const x2 = item.x * STEP_X + NODE / 2;
+									const y2 = item.y * STEP_Y + NODE / 2;
+									const mid = (x1 + x2) / 2;
+									return (
+										<path
+											key={`${id}-bg`}
+											d={`M${x1} ${y1}H${mid}V${y2}H${x2}`}
+											className="adv-line-bg"
+										/>
+									);
+								})}
+								{tabIds.map((id) => {
+									const item = defs.items[id];
+									const parent = item.parent ? defs.items[item.parent] : undefined;
+									if (!parent) return null;
+									const x1 = parent.x * STEP_X + NODE / 2;
+									const y1 = parent.y * STEP_Y + NODE / 2;
+									const x2 = item.x * STEP_X + NODE / 2;
+									const y2 = item.y * STEP_Y + NODE / 2;
+									const mid = (x1 + x2) / 2;
+									return (
+										<path
+											key={id}
+											d={`M${x1} ${y1}H${mid}V${y2}H${x2}`}
+											className={`adv-line adv-line-${markOf(id, me, them)}`}
+										/>
+									);
+								})}
+							</svg>
+							{tabIds.map((id) => {
+								const item = defs.items[id];
+								const mark = markOf(id, me, them);
+								return (
+									<button
+										key={id}
+										type="button"
+										className={`adv-node adv-${item.frame} adv-${mark}`}
+										style={{ left: item.x * STEP_X, top: item.y * STEP_Y }}
+										aria-label={`${item.title}: ${mark === "none" ? "locked" : "unlocked"}`}
+										onPointerEnter={() => setPicked(id)}
+										onFocus={() => setPicked(id)}
+										onClick={() => setPicked(id)}
+									>
+										<span className={iconClass(item.icon)} aria-hidden="true"></span>
+									</button>
+								);
+							})}
+						</div>
+
+						{selected && picked && (
+							<div className="adv-info">
+								<strong>{selected.title}</strong>
+								<div>{selected.description}</div>
+								<div className="lb-group">
+									{profile.name}: {picked in me ? `unlocked, ${day(me[picked])}` : "locked"}
+									{them && active && (
+										<>
+											{" | "}
+											{active.name}: {picked in them ? `unlocked, ${day(them[picked])}` : "locked"}
+										</>
+									)}
+								</div>
+							</div>
+						)}
+					</div>
+				</div>
 			</div>
 
 			<div className="adv-actions">

@@ -7,8 +7,8 @@ import { useTitle } from "../hooks/useTitle";
 import OnlineDot from "../components/OnlineDot";
 import { presenceLines, seenText, shortId, usePresence } from "../hooks/usePresence";
 
-type Kind = "time" | "distance" | "tenths" | "count" | "date";
-type Meta = { key: string; label: string; group: string; kind: Kind };
+type Kind = "time" | "distance" | "tenths" | "count" | "date" | "score";
+type Meta = { key: string; label: string; group: string; kind: Kind; possible?: number };
 type Row = {
 	uuid: string;
 	name: string;
@@ -38,11 +38,15 @@ const formatTicks = (ticks: number) => {
 	return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 };
 
-function formatMetric(kind: Kind, value: number) {
+function formatMetric(kind: Kind, value: number, possible = 0) {
 	if (kind === "time") return formatTicks(value);
 	if (kind === "distance") return `${(value / 100000).toFixed(2)} km`;
 	if (kind === "tenths") return (value / 10).toFixed(1);
 	if (kind === "date") return value > 0 ? new Date(value).toLocaleString() : "-";
+		if (kind === "score") {
+		const percent = possible ? Math.round((value / possible) * 100) : 0;
+		return `${value} of ${possible} (${percent}%)`;
+	}
 	return value.toLocaleString();
 }
 
@@ -424,7 +428,7 @@ function Stats() {
 											col.key === "total:last_seen" &&
 											presence.online.has(shortId(row.uuid))
 												? "Online"
-												: formatMetric(col.kind, value);
+												: formatMetric(col.kind, value, col.possible)
 										return (
 											<td key={col.key}>
 												{row.whitelisted ? text : <s>{text}</s>}

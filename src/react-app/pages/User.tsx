@@ -4,6 +4,7 @@ import Head from "../components/Head";
 import Star from "../components/Star";
 import { useTitle } from "../hooks/useTitle";
 import Advancements, { type AdvProfile } from "../components/Advancements";
+import { preloadAdvancements } from "../hooks/useAdvancements";
 import { useFavicon } from "../hooks/useFavicon";
 import OnlineDot from "../components/OnlineDot";
 import { seenText, shortId, usePresence } from "../hooks/usePresence";
@@ -208,6 +209,7 @@ function User() {
 	useEffect(() => {
 		if (!name) return;
 		let stale = false;
+		preloadAdvancements();
 
 		fetch(`/api/users/${encodeURIComponent(name)}`)
 			.then((res) => {
@@ -340,8 +342,11 @@ function User() {
 							{rank && (
 								<span className="lb-group">
 									{" "}
-									| Rank #{rank.position} of {rank.players} | {rank.held} of {rank.possible} stats (
-									{Math.round((rank.held / rank.possible) * 100)}%) | Score {Math.round(rank.score * 100)}
+									|{" "}
+									<Link to={statLink("score", category)} className="lb-group lb-rank-link">
+										Rank #{rank.position} of {rank.players} | {rank.held} of {rank.possible} stats (
+										{Math.round((rank.held / rank.possible) * 100)}%)
+									</Link>
 								</span>
 							)}
 						</summary>
