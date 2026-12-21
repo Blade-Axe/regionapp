@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 type Props = {
 	online: boolean;
@@ -8,7 +8,7 @@ type Props = {
 };
 
 function OnlineDot({ online, title, lines }: Props) {
-	const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+	const [pos, setPos] = useState<{ top: number; left: number; anchorTop: number } | null>(null);
 	const dotRef = useRef<HTMLSpanElement>(null);
 	const popRef = useRef<HTMLDivElement>(null);
 	const clickable = lines !== undefined;
@@ -21,11 +21,24 @@ function OnlineDot({ online, title, lines }: Props) {
 		}
 		const box = dotRef.current?.getBoundingClientRect();
 		if (!box) return;
-		setPos({
+				setPos({
 			top: box.bottom + 4,
 			left: Math.max(8, Math.min(box.left, window.innerWidth - 296)),
+			anchorTop: box.top,
 		});
 	};
+
+		// Opens the card above the dot when it does not fit below the dot.
+	useLayoutEffect(() => {
+		const pop = popRef.current;
+		if (!open || !pop || !pos) return;
+		const height = pop.getBoundingClientRect().height;
+		const fitsBelow = pos.top + height <= window.innerHeight - 8;
+		const fitsAbove = pos.anchorTop - height - 4 >= 0;
+		if (!fitsBelow && fitsAbove) {
+			pop.style.top = `${pos.anchorTop - height - 4}px`;
+		}
+	}, [open, pos]);
 
 	// The card closes on an outside click, on Escape, on scroll, and on resize.
 	useEffect(() => {
