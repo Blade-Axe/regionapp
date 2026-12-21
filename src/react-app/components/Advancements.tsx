@@ -18,7 +18,8 @@ import {
 
 type Done = Record<string, number>;
 type Mark = "me" | "other" | "both" | "none";
-type Offset = { x: number; y: number };
+type View = { x: number; y: number; zoom: number };
+type Bounds = { minX: number; maxX: number; minY: number; maxY: number };
 
 export type AdvProfile = {
 	name: string;
@@ -29,7 +30,26 @@ const STEP_X = 64;
 const STEP_Y = 52;
 const NODE = 40;
 const HEIGHT = 420;
-const START: Offset = { x: 0, y: HEIGHT / 2 - NODE / 2 };
+const BG_TILE = 32;
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 2;
+const START: View = { x: 0, y: HEIGHT / 2 - NODE / 2, zoom: 1 };
+
+const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+
+function clampView(v: View, bounds: Bounds | null, viewWidth: number): View {
+	const zoom = clampZoom(v.zoom);
+	if (!bounds || viewWidth === 0) return { x: v.x, y: v.y, zoom };
+	const minX = viewWidth / 2 - bounds.maxX * zoom;
+	const maxX = viewWidth / 2 - bounds.minX * zoom;
+	const minY = HEIGHT / 2 - bounds.maxY * zoom;
+	const maxY = HEIGHT / 2 - bounds.minY * zoom;
+	return {
+		x: Math.min(maxX, Math.max(minX, v.x)),
+		y: Math.min(maxY, Math.max(minY, v.y)),
+		zoom,
+	};
+}
 
 const iconClass = (icon: string) => `mc mc-${icon.replace(/_/g, "-")} mc-xl`;
 
@@ -52,20 +72,25 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 	const [other, setOther] = useState<AdvProfile | null>(null);
 	const [bad, setBad] = useState<string | null>(null);
 	const [tab, setTab] = useState<string | null>(null);
-	const [offsets, setOffsets] = useState<Record<string, Offset>>({});
+	const [views, setViews] = useState<Record<string, View>>({});
 	const [viewWidth, setViewWidth] = useState(0);
 	const [picked, setPicked] = useState<string | null>(null);
 	const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 	const windowRef = useRef<HTMLDivElement>(null);
 	const layerRef = useRef<HTMLDivElement>(null);
+	const pointers = useRef<Map<number, { x: number; y: number }>>(new Map());
 	const drag = useRef<{
 		px: number;
 		py: number;
 		ox: number;
 		oy: number;
-		x: number;
-		y: number;
 		moved: boolean;
+	} | null>(null);
+	const pinch = useRef<{
+		startDist: number;
+		startMidX: number;
+		startMidY: number;
+		startView: View;
 	} | null>(null);
 
 	useAdvancementBackgrounds();
@@ -178,8 +203,8 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 		[defs, ids, tabId, visible],
 	);
 
-	const defaultOffset = useMemo<Offset>(() => {
-		if (!defs || tabIds.length === 0 || viewWidth === 0) return START;
+	const bounds = useMemo<Bounds | null>(() => {
+		if (!defs || tabIds.length === 0) return null;
 		let minX = Infinity;
 		let maxX = -Infinity;
 		let minY = Infinity;
@@ -193,13 +218,74 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 			if (top < minY) minY = top;
 			if (top + NODE > maxY) maxY = top + NODE;
 		}
-		const centerX = (minX + maxX) / 2;
-		const centerY = (minY + maxY) / 2;
+		return { minX, maxX, minY, maxY };
+	}, [defs, tabIds]);
+
+	const defaultView = useMemo<View>(() => {
+		if (!bounds || viewWidth === 0) return START;
+		const centerX = (bounds.minX + bounds.maxX) / 2;
+		const centerY = (bounds.minY + bounds.maxY) / 2;
 		return {
 			x: Math.round(viewWidth / 2 - centerX),
 			y: Math.round(HEIGHT / 2 - centerY),
+			zoom: 1,
 		};
-	}, [defs, tabIds, viewWidth]);
+	}, [bounds, viewWidth]);
+
+	const view = useMemo(
+		() => clampView(views[tabId] ?? defaultView, bounds, viewWidth),
+		[views, tabId, defaultView, bounds, viewWidth],
+	);
+
+	const liveViewRef = useRef<View>(view);
+	useLayoutEffect(() => {
+		if (!drag.current && !pinch.current) {
+			liveViewRef.current = view;
+		}
+	}, [view]);
+
+	const applyDomView = (v: View) => {
+		if (windowRef.current) {
+			windowRef.current.style.backgroundPosition = `${v.x}px ${v.y}px`;
+			const tile = BG_TILE * v.zoom;
+			windowRef.current.style.backgroundSize = `${tile}px ${tile}px`;
+		}
+		if (layerRef.current) {
+			layerRef.current.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.zoom})`;
+		}
+	};
+
+	useEffect(() => {
+		const el = windowRef.current;
+		if (!el) return;
+		const onWheel = (e: WheelEvent) => {
+			const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+			if (dy === 0) return;
+			e.preventDefault();
+			const rect = el.getBoundingClientRect();
+			const px = e.clientX - rect.left;
+			const py = e.clientY - rect.top;
+			const cur = liveViewRef.current;
+			const sensitivity = e.ctrlKey ? 0.01 : 0.0015;
+			const nextZoom = clampZoom(cur.zoom * Math.exp(-dy * sensitivity));
+			if (nextZoom === cur.zoom) return;
+			const scale = nextZoom / cur.zoom;
+			const next = clampView(
+				{
+					x: px - (px - cur.x) * scale,
+					y: py - (py - cur.y) * scale,
+					zoom: nextZoom,
+				},
+				bounds,
+				viewWidth,
+			);
+			liveViewRef.current = next;
+			applyDomView(next);
+			setViews((prev) => ({ ...prev, [tabId]: next }));
+		};
+		el.addEventListener("wheel", onWheel, { passive: false });
+		return () => el.removeEventListener("wheel", onWheel);
+	}, [defs, tabId, bounds, viewWidth]);
 
 	const grouped = useMemo(() => {
 		const specs = them
@@ -219,23 +305,61 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 	if (!defs) return <p>Loading advancements...</p>;
 
 	const percent = (n: number) => Math.round((n / total) * 100);
-	const offset = offsets[tabId] ?? defaultOffset;
 	const selected = picked && tabIds.includes(picked) ? defs.items[picked] : null;
 	const activeTabDef = defs.tabs.find((t) => t.id === tabId);
 	const activeTabCount = tabCounts[tabId] ?? { done: 0, total: 0 };
 
 	const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-		drag.current = {
-			px: e.clientX,
-			py: e.clientY,
-			ox: offset.x,
-			oy: offset.y,
-			x: offset.x,
-			y: offset.y,
-			moved: false,
-		};
+		pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (pointers.current.size === 1) {
+			const cur = liveViewRef.current;
+			drag.current = {
+				px: e.clientX,
+				py: e.clientY,
+				ox: cur.x,
+				oy: cur.y,
+				moved: false,
+			};
+		} else if (pointers.current.size === 2) {
+			drag.current = null;
+			const [p1, p2] = [...pointers.current.values()];
+			const rect = e.currentTarget.getBoundingClientRect();
+			pinch.current = {
+				startDist: Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
+				startMidX: (p1.x + p2.x) / 2 - rect.left,
+				startMidY: (p1.y + p2.y) / 2 - rect.top,
+				startView: liveViewRef.current,
+			};
+			e.currentTarget.setPointerCapture(e.pointerId);
+		}
 	};
+
 	const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+		if (pointers.current.has(e.pointerId)) {
+			pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		}
+		const p = pinch.current;
+		if (p && pointers.current.size >= 2) {
+			const [p1, p2] = [...pointers.current.values()];
+			const rect = e.currentTarget.getBoundingClientRect();
+			const dist = Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+			const midX = (p1.x + p2.x) / 2 - rect.left;
+			const midY = (p1.y + p2.y) / 2 - rect.top;
+			const nextZoom = clampZoom(p.startView.zoom * (dist / p.startDist));
+			const scale = nextZoom / p.startView.zoom;
+			const next = clampView(
+				{
+					x: midX - (p.startMidX - p.startView.x) * scale,
+					y: midY - (p.startMidY - p.startView.y) * scale,
+					zoom: nextZoom,
+				},
+				bounds,
+				viewWidth,
+			);
+			liveViewRef.current = next;
+			applyDomView(next);
+			return;
+		}
 		const d = drag.current;
 		if (!d) return;
 		const dx = e.clientX - d.px;
@@ -245,26 +369,67 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 			d.moved = true;
 			e.currentTarget.setPointerCapture(e.pointerId);
 		}
-		d.x = d.ox + dx;
-		d.y = d.oy + dy;
-		if (windowRef.current) {
-			windowRef.current.style.backgroundPosition = `${d.x}px ${d.y}px`;
-		}
-		if (layerRef.current) {
-			layerRef.current.style.transform = `translate(${d.x}px, ${d.y}px)`;
-		}
+		const next = clampView(
+			{ x: d.ox + dx, y: d.oy + dy, zoom: liveViewRef.current.zoom },
+			bounds,
+			viewWidth,
+		);
+		liveViewRef.current = next;
+		applyDomView(next);
 	};
-	const onUp = () => {
+
+	const onUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+		pointers.current.delete(e.pointerId);
+		if (pinch.current) {
+			if (pointers.current.size < 2) {
+				const committed = liveViewRef.current;
+				pinch.current = null;
+				setViews((prev) => ({ ...prev, [tabId]: committed }));
+				if (pointers.current.size === 1) {
+					const [remaining] = [...pointers.current.values()];
+					drag.current = {
+						px: remaining.x,
+						py: remaining.y,
+						ox: committed.x,
+						oy: committed.y,
+						moved: true,
+					};
+				}
+			}
+			return;
+		}
 		const d = drag.current;
 		drag.current = null;
 		if (d?.moved) {
-			const { x, y } = d;
-			setOffsets((o) => ({ ...o, [tabId]: { x, y } }));
+			const committed = liveViewRef.current;
+			setViews((prev) => ({ ...prev, [tabId]: committed }));
 		}
 	};
 
-	const center = () =>
-		setOffsets((o) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== tabId)));
+	const zoomBy = (factor: number) => {
+		const cur = liveViewRef.current;
+		const nextZoom = clampZoom(cur.zoom * factor);
+		if (nextZoom === cur.zoom) return;
+		const scale = nextZoom / cur.zoom;
+		const cx = viewWidth / 2;
+		const cy = HEIGHT / 2;
+		const next = clampView(
+			{
+				x: cx - (cx - cur.x) * scale,
+				y: cy - (cy - cur.y) * scale,
+				zoom: nextZoom,
+			},
+			bounds,
+			viewWidth,
+		);
+		liveViewRef.current = next;
+		setViews((prev) => ({ ...prev, [tabId]: next }));
+	};
+
+	const center = () => {
+		liveViewRef.current = defaultView;
+		setViews((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== tabId)));
+	};
 
 	return (
 		<section>
@@ -309,7 +474,7 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 			</label>
 			{vs && bad === vs && <p className="lb-note">No player named {vs} was found.</p>}
 
-			<div className="adv-board">
+			<div className="advancements-board">
 				<div className="adv-tabs" role="tablist" aria-label="Advancement categories">
 					{defs.tabs.map((t) => {
 						const count = tabCounts[t.id] ?? { done: 0, total: 0 };
@@ -332,10 +497,10 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 					})}
 				</div>
 
-				<div className="adv-box">
-					<div className="adv-box-header">
-						<span className="adv-box-title">{activeTabDef?.title ?? ""}</span>
-						<span className="adv-box-count">
+				<div className="advancements-frame">
+					<div className="advancements-header">
+						<span className="advancements-title">{activeTabDef?.title ?? ""}</span>
+						<span className="advancements-count">
 							{activeTabCount.done}/{activeTabCount.total}
 						</span>
 					</div>
@@ -346,7 +511,8 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 						style={{
 							height: HEIGHT,
 							backgroundImage: `url("${tabBackground(tabId)}")`,
-							backgroundPosition: `${offset.x}px ${offset.y}px`,
+							backgroundPosition: `${view.x}px ${view.y}px`,
+							backgroundSize: `${BG_TILE * view.zoom}px ${BG_TILE * view.zoom}px`,
 						}}
 						onPointerDown={onDown}
 						onPointerMove={onMove}
@@ -356,7 +522,9 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 						<div
 							ref={layerRef}
 							className="adv-layer"
-							style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
+							style={{
+								transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
+							}}
 						>
 							<svg className="adv-lines" width="1" height="1" aria-hidden="true">
 								{tabIds.map((id) => {
@@ -434,10 +602,27 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 			</div>
 
 			<div className="adv-actions">
+				<McPixelButton
+					size="xs"
+					aria-label="Zoom out"
+					disabled={view.zoom <= MIN_ZOOM}
+					onClick={() => zoomBy(1 / 1.25)}
+				>
+					-
+				</McPixelButton>
+				<span className="adv-zoom-label">{Math.round(view.zoom * 100)}%</span>
+				<McPixelButton
+					size="xs"
+					aria-label="Zoom in"
+					disabled={view.zoom >= MAX_ZOOM}
+					onClick={() => zoomBy(1.25)}
+				>
+					+
+				</McPixelButton>
 				<McPixelButton size="xs" onClick={center}>
 					Center
 				</McPixelButton>
-				<span className="lb-group">Drag the window to move it.</span>
+				<span className="lb-group">Drag to move, scroll or pinch to zoom.</span>
 			</div>
 
 			<div className="adv-legend">

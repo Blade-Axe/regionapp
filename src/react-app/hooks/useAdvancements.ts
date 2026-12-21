@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 export type AdvItem = {
 	parent: string | null;
@@ -27,28 +27,24 @@ const TAB_BACKGROUNDS: Record<string, string> = {
 };
 
 const BACKGROUND_URLS = [...new Set(Object.values(TAB_BACKGROUNDS))];
-const bgBlobCache = new Map<string, string>();
+const preloadedImages: HTMLImageElement[] = [];
 let bgPreloadPromise: Promise<void> | null = null;
-const bgListeners = new Set<() => void>();
 
 export function preloadBackgrounds(): Promise<void> {
 	if (!bgPreloadPromise) {
 		bgPreloadPromise = Promise.all(
-			BACKGROUND_URLS.map(async (url) => {
-				try {
-					const res = await fetch(url);
-					if (!res.ok) return;
-					const blobUrl = URL.createObjectURL(await res.blob());
-					const img = new Image();
-					img.src = blobUrl;
-					await img.decode().catch(() => {});
-					bgBlobCache.set(url, blobUrl);
-				} catch {
-					// Fall back to the original URL if preloading fails.
-				} finally {
-					for (const notify of bgListeners) notify();
-				}
-			}),
+			BACKGROUND_URLS.map(
+				(url) =>
+					new Promise<void>((resolve) => {
+						const img = new Image();
+						img.onload = () => {
+							void img.decode().catch(() => {}).finally(resolve);
+						};
+						img.onerror = () => resolve();
+						img.src = url;
+						preloadedImages.push(img);
+					}),
+			),
 		).then(() => {});
 	}
 	return bgPreloadPromise;
@@ -56,8 +52,7 @@ export function preloadBackgrounds(): Promise<void> {
 
 export function tabBackground(id: string): string {
 	const key = id.replace(/^minecraft:/, "").split("/")[0].toLowerCase();
-	const raw = TAB_BACKGROUNDS[key] ?? "/advancements/backgrounds/stone.png";
-	return bgBlobCache.get(raw) ?? raw;
+	return TAB_BACKGROUNDS[key] ?? "/advancements/backgrounds/stone.png";
 }
 
 let defsCache: Promise<AdvDefs> | null = null;
@@ -101,14 +96,7 @@ export function preloadAdvancements(): void {
 }
 
 export function useAdvancementBackgrounds(): void {
-	const [, setTick] = useState(0);
-
 	useEffect(() => {
-		const notify = () => setTick((t) => t + 1);
-		bgListeners.add(notify);
 		void preloadBackgrounds();
-		return () => {
-			bgListeners.delete(notify);
-		};
 	}, []);
 }
