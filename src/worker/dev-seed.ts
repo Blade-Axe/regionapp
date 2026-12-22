@@ -1,5 +1,6 @@
 import type { McStatus } from "./mc-status";
 import { legacyToHtml, stripCodes } from "./motd";
+import type { ArmourItem } from "./armour";
 
 type Seed = { uuid: string; name: string; hours: number };
 
@@ -95,13 +96,22 @@ export async function seedDev(stub: DurableObjectStub<McStatus>): Promise<void> 
 		PLAYERS.map((p, i) => ({ uuid: p.uuid, whitelisted: i !== 5 && i !== 9 })),
 	);
 
-		const piece = (id: string, glint = false, name = "") => ({ id, name, glint });
+	const piece = (
+		id: string, glint = false, name = "",
+		extra: Pick<ArmourItem, "enchants" | "trim"> = {},
+	) => ({ id, name, glint, ...extra });
 	// One set for each of the first four players.
 	const sets = [
 		// Notch: all pieces enchanted.
 		{
-			head: piece("netherite_helmet", true),
-			chest: piece("netherite_chestplate", true),
+			head: piece("netherite_helmet", true, "", {
+				enchants: [{ id: "protection", level: 4 }, { id: "mending", level: 1 }],
+				trim: { pattern: "silence", material: "gold" },
+			}),
+			chest: piece("netherite_chestplate", true, "", {
+				enchants: [{ id: "unbreaking", level: 3 }],
+				trim: { pattern: "ward", material: "diamond" },
+			}),
 			legs: piece("netherite_leggings", true),
 			feet: piece("netherite_boots", true),
 		},

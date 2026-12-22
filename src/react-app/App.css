@@ -1083,3 +1083,43 @@ dialog::backdrop {
 	overflow: hidden;
 	overscroll-behavior: contain;
 }
+/* The doubled class wins over the global button rules in index.css. */
+.armour-button.armour-button {
+	display: inline-flex;
+	padding: 0;
+	border: 1px solid transparent;
+	background: transparent;
+}
+.armour-button.armour-button:hover,
+.armour-button.armour-button:focus-visible {
+	border-color: var(--accent);
+}
+.armour-icon {
+	position: relative;
+}
+.armour-trim {
+	position: absolute;
+	inset: 0;
+	background-size: 100% 100%;
+	background-blend-mode: multiply;
+	mask-size: 100% 100%;
+	image-rendering: pixelated;
+}
+.armour-enchant {
+	color: #aaaaaa;
+}
+.armour-name.enchanted,
+.armour-head.enchanted {
+	color: #55ffff;
+}
+.armour-name.renamed,
+.armour-head.renamed {
+	font-style: italic;
+}
+.armour-head {
+	padding-bottom: 0.5rem;
+}
+/* A dark shadow keeps the name readable on the light themes. */
+.armour-name.enchanted {
+	text-shadow: 2px 2px 0 #153f3f;
+}
