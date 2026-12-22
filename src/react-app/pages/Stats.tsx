@@ -16,6 +16,7 @@ type Row = {
 	skin: string | null;
 	whitelisted: boolean;
 	values: number[];
+	positions: Record<string, number>;
 };
 type Board = { columns: Meta[]; rows: Row[] };
 type PickerTarget = { index: number | null };
@@ -188,8 +189,13 @@ function Stats() {
 		const index = board.columns.findIndex((c) => c.key === sortKey);
 		const sign = dir === "desc" ? 1 : -1;
 		const lowFirst = LOW_FIRST.has(sortKey);
-		// An unknown date (0) counts as the highest value, so it comes last when you sort low to high.
+		const isScore = sortKey.startsWith("score:");
+		// A score column sorts by the category position. Position 0 means no position.
 		const valueOf = (r: Row) => {
+			if (isScore) {
+				const place = r.positions[sortKey];
+				return place ? -place : -Infinity;
+			}
 			const v = r.values[index];
 			return lowFirst && v === 0 ? Infinity : v;
 		};

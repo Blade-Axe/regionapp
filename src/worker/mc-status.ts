@@ -448,6 +448,11 @@ export class McStatus extends DurableObject<Env> {
 				uuid: p.uuid,
 				name: p.name,
 				rank: standing?.place ?? 0,
+				positions: Object.fromEntries(
+					columns
+						.filter((key) => key.startsWith("score:"))
+						.map((key) => [key, standing?.categories[key.slice(6)]?.position ?? 0]),
+				),
 				values: columns.map((key) => {
 					if (key === "total:last_seen") return this.lastSeen.get(id) ?? 0;
 					if (key === "total:first_joined") return this.firstJoined.get(id) ?? 0;
@@ -575,10 +580,10 @@ export class McStatus extends DurableObject<Env> {
 		// Step 4. Rank the players in each category. Equal scores share a position.
 		const positions: Record<string, number>[] = all.map(() => ({}));
 		for (const c of categories) {
-			const order = all.map((_, i) => i).sort((a, b) => scores[b][c].held - scores[a][c].held);
+			const order = all.map((_, i) => i).sort((a, b) => scores[b][c].score - scores[a][c].score);
 			let rank = 1;
 			order.forEach((index, i) => {
-				if (i > 0 && scores[index][c].held < scores[order[i - 1]][c].held) rank = i + 1;
+				if (i > 0 && scores[index][c].score < scores[order[i - 1]][c].score) rank = i + 1;
 				positions[index][c] = rank;
 			});
 		}
