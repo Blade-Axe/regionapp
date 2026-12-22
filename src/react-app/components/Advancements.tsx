@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Link, useSearchParams } from "react-router";
 import { McPixelButton } from "./mc-ui";
+import McSelect from "./McSelect";
 import {
 	loadDefs,
 	loadNames,
@@ -456,22 +457,17 @@ function Advancements({ profile }: { profile: AdvProfile }) {
 				</p>
 			)}
 
-			<label className="lb-select">
-				Compare with{" "}
-				<select
-					value={vs ?? ""}
-					onChange={(e) => setParams(e.target.value ? { vs: e.target.value } : {})}
-				>
-					<option value="">Nobody</option>
-					{names
+			<McSelect
+				label="Compare with"
+				value={vs ?? ""}
+				options={[
+					{ value: "", label: "---" },
+					...names
 						.filter((n) => n.toLowerCase() !== profile.name.toLowerCase())
-						.map((n) => (
-							<option key={n} value={n}>
-								{n}
-							</option>
-						))}
-				</select>
-			</label>
+						.map((n) => ({ value: n, label: n })),
+				]}
+				onChange={(next) => setParams(next ? { vs: next } : {})}
+			/>
 			{vs && bad === vs && <p className="lb-note">No player named {vs} was found.</p>}
 
 			<div className="advancements-board">

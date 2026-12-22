@@ -3,6 +3,11 @@
 	min-height: 100vh;
 	display: flex;
 	flex-direction: column;
+	--tip-bg: rgba(16, 0, 16, 0.87);
+	--tip-frame: linear-gradient(rgba(80, 0, 255, 0.31), rgba(40, 0, 127, 0.31));
+	/* Four shadows make the cut corners of the game tooltip. */
+	--tip-edge: 0 -2px 0 var(--tip-bg), 0 2px 0 var(--tip-bg),
+		-2px 0 0 var(--tip-bg), 2px 0 0 var(--tip-bg);
 }
 
 .page {
@@ -277,15 +282,6 @@
 	width: 100%;
 	margin-top: 0.25rem;
 }
-.lb-select {
-	display: block;
-	margin: 1rem 0;
-}
-
-.lb-select select {
-	font: inherit;
-	padding: 0.4em 0.6em;
-}
 .lb-actions {
 	display: flex;
 	flex-wrap: wrap;
@@ -436,10 +432,6 @@
 	padding: 0.5rem 0.75rem;
 	text-align: left;
 	white-space: normal;
-	background-color: var(--surface);
-	color: var(--text);
-	border: 1px solid var(--accent);
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
 .star-gold {
@@ -879,13 +871,80 @@
 	text-align: left;
 	white-space: normal;
 	font-weight: 400;
-	background-color: var(--surface);
-	color: var(--text);
-	border: 1px solid var(--accent);
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 .lb-rank-link:hover,
 .lb-rank-link:focus-visible {
 	color: var(--accent);
 	text-decoration: underline;
+}
+/* Tooltip look for the popups */
+.rank-pop,
+.online-pop,
+.mc-select-list {
+	background-color: var(--tip-bg);
+	color: #ffffff;
+	border: 2px solid transparent;
+	border-image: var(--tip-frame) 1;
+	box-shadow: var(--tip-edge);
+	text-shadow: 2px 2px 0 #3f3f3f;
+}
+.rank-pop .lb-group {
+	color: #aaaaaa;
+}
+.rank-pop a,
+.rank-pop a:hover {
+	color: #ffffff;
+}
+
+/* Custom drop-down list */
+.mc-select {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin: 1rem 0;
+}
+.mc-select-box {
+	position: relative;
+}
+.mc-select-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	min-width: 12rem;
+	color: var(--text);
+}
+.mc-select-list {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	z-index: 60;
+	box-sizing: border-box;
+	min-width: 100%;
+	width: max-content;
+	max-width: 80vw;
+	max-height: 18rem;
+	overflow-y: auto;
+	padding: 0.25rem;
+	text-align: left;
+}
+/* The doubled class wins over the global button rules in index.css. */
+.mc-select-option.mc-select-option {
+	display: block;
+	width: 100%;
+	padding: 0.25rem 0.5rem;
+	border: none;
+	background: transparent;
+	color: inherit;
+	text-align: left;
+	text-shadow: inherit;
+}
+.mc-select-option.mc-select-option:hover,
+.mc-select-option.mc-select-option:focus-visible {
+	background: rgba(255, 255, 255, 0.12);
+}
+.mc-select-option.mc-select-option[aria-selected="true"] {
+	color: #ffff55;
 }
