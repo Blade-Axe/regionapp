@@ -94,4 +94,32 @@ export async function seedDev(stub: DurableObjectStub<McStatus>): Promise<void> 
 	await stub.saveWhitelist(
 		PLAYERS.map((p, i) => ({ uuid: p.uuid, whitelisted: i !== 5 && i !== 9 })),
 	);
+
+		const piece = (id: string, glint = false, name = "") => ({ id, name, glint });
+	// One set for each of the first four players.
+	const sets = [
+		// Notch: all pieces enchanted.
+		{
+			head: piece("netherite_helmet", true),
+			chest: piece("netherite_chestplate", true),
+			legs: piece("netherite_leggings", true),
+			feet: piece("netherite_boots", true),
+		},
+		// Dinnerbone: a mix, with a custom name.
+		{
+			head: piece("turtle_helmet"),
+			chest: piece("elytra", true, "Sky Wings"),
+			legs: piece("diamond_leggings", true),
+			feet: piece("leather_boots"),
+		},
+		// jeb_: two empty slots.
+		{ head: piece("golden_helmet", true), chest: piece("iron_chestplate") },
+		// Alex: no armour.
+		{},
+	];
+	await stub.saveArmour(
+		Object.fromEntries(
+			sets.map((set, i) => [PLAYERS[i].uuid.replace(/-/g, "").toLowerCase(), set]),
+		),
+	);
 }

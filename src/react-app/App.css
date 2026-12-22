@@ -749,11 +749,27 @@
 }
 
 .srv-grid {
+	position: relative;
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr));
 	gap: 0.5rem;
+	padding: 0.5rem;
+	border: 3px solid var(--border);
+	background-color: var(--bg);
+	background-repeat: repeat;
+	background-size: 32px 32px;
+	image-rendering: pixelated;
+}
+.srv-grid::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.22);
+	pointer-events: none;
 }
 .srv-box.srv-box {
+	position: relative;
+	z-index: 1;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -777,7 +793,87 @@
 	margin: 0;
 	padding: 0;
 	display: grid;
+	gap: 0.45rem;
+	max-height: 18rem;
+	overflow-y: auto;
+}
+.srv-players.is-spaced {
+	margin-top: 0.75rem;
+}
+
+.srv-modal-hero {
+	position: relative;
+	padding: 0.75rem;
+	border: 3px solid var(--border);
+	background-color: var(--bg);
+	background-repeat: repeat;
+	background-size: 32px 32px;
+	image-rendering: pixelated;
+	text-align: left;
+}
+.srv-modal-hero::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.45);
+	pointer-events: none;
+}
+.srv-modal-hero-inner {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+}
+.srv-modal-top {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+.srv-modal-icon.srv-modal-icon {
+	position: static;
+	flex-shrink: 0;
+	cursor: default;
+}
+.srv-modal-desc {
+	margin: 0;
+	color: #ffffff;
+	text-shadow: 2px 2px 0 #3f3f3f;
+}
+.srv-modal-progress {
+	padding: 0.25rem 0.5rem;
+	border: 2px solid var(--border);
+	background-color: var(--surface);
+	--fill: color-mix(in srgb, var(--accent) 40%, transparent);
+	background-image: linear-gradient(var(--fill), var(--fill));
+	background-position: left;
+	background-repeat: no-repeat;
+	text-align: center;
+	font-weight: 600;
+}
+
+.srv-player-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 0.35rem 0.75rem;
+	padding: 0.4rem 0.65rem;
+	border: 2px solid var(--border);
+	background-color: var(--surface);
+}
+.srv-player-row .lb-player {
+	min-width: 0;
+}
+.srv-player-row.is-missing {
+	color: var(--muted);
+}
+.srv-player-meta {
+	display: inline-flex;
+	align-items: center;
 	gap: 0.5rem;
+	margin-left: auto;
+	font-size: 0.9em;
 }
 .rank-pop.up {
 	top: auto;
@@ -903,7 +999,7 @@
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 0.5rem;
-	margin: 1rem 0;
+	margin: 0.2rem 0;
 }
 .mc-select-box {
 	position: relative;
@@ -954,4 +1050,36 @@
 	display: grid;
 	gap: 0.5rem;
 	justify-content: center;
+}
+.mc-glint {
+	position: relative;
+	isolation: isolate;
+}
+.mc-glint::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	opacity: 0.5;
+	background: url("/glint/glint.png") repeat;
+	background-size: 64px 64px;
+	mask: var(--glint-mask) center / contain no-repeat;
+	mix-blend-mode: screen;
+	animation: mc-glint 4s linear infinite;
+}
+/* The image moves one full tile, so the loop has no jump. */
+@keyframes mc-glint {
+	to { background-position: -64px 64px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.mc-glint::after { animation: none; }
+}
+.mcx-card__head:focus {
+	outline: none;
+}
+dialog:modal {
+	overscroll-behavior: contain;
+}
+dialog::backdrop {
+	overflow: hidden;
+	overscroll-behavior: contain;
 }

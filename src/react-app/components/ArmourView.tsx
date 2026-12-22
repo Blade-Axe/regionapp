@@ -12,10 +12,15 @@ const pretty = (id: string) => {
 	return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
+// Copies the full address of the icon, so the glint has the same shape.
+const setMask = (el: HTMLSpanElement | null) => {
+	if (el) el.style.setProperty("--glint-mask", getComputedStyle(el).backgroundImage);
+};
+
 function ArmourView({ armour, online }: { armour: Armour | null; online: boolean }) {
 	return (
 		<section>
-			<h2>{online ? "Armour" : "Last known armour"}</h2>
+			<h2>{online ? "Armour" : "Armour"}</h2>
 			{!armour ? (
 				<p className="lb-note">No armour data yet.</p>
 			) : (
@@ -28,9 +33,12 @@ function ArmourView({ armour, online }: { armour: Armour | null; online: boolean
 								{item ? (
 									<>
 										<span
-											className={`mc mc-${item.id.replace(/_/g, "-")} mc-xl`}
-											aria-hidden="true"
-										></span>
+                                            key={item.id}
+                                            ref={item.glint ? setMask : undefined}
+                                            className={`mc mc-${item.id.replace(/_/g, "-")} mc-xl${item.glint ? " mc-glint" : ""}`}
+                                            aria-hidden="true"
+                                        ></span>
+                                        {item.glint && <span className="mc-sr-only">Enchanted</span>}
 										<span>{item.name || pretty(item.id)}</span>
 										{item.name && <span className="lb-group">({pretty(item.id)})</span>}
 									</>

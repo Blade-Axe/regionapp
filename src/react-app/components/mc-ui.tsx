@@ -94,11 +94,22 @@ export function McModal({
 	footer?: ReactNode;
 }) {
 	const ref = useRef<HTMLDialogElement>(null);
+	const headRef = useRef<HTMLDivElement>(null);
+	const bodyRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
 		const dialog = ref.current;
 		if (!dialog) return;
-		if (open && !dialog.open) dialog.showModal();
+		if (open && !dialog.open) {
+			const { scrollX, scrollY } = window;
+			headRef.current?.setAttribute("autofocus", "");
+			dialog.showModal();
+			headRef.current?.focus({ preventScroll: true });
+			if (bodyRef.current) bodyRef.current.scrollTop = 0;
+			if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
+				window.scrollTo(scrollX, scrollY);
+			}
+		}
 		if (!open && dialog.open) dialog.close();
 	}, [open]);
 
@@ -113,12 +124,17 @@ export function McModal({
 				if (e.target === ref.current) onClose();
 			}}
 		>
-			<div className="mcx-card__head">{title}</div>
-			<div className="mcx-card__body">{children}</div>
+			<div ref={headRef} tabIndex={-1} className="mcx-card__head">
+				{title}
+			</div>
+			<div ref={bodyRef} className="mcx-card__body">
+				{children}
+			</div>
 			{footer && <div className="mcx-card__foot">{footer}</div>}
 		</dialog>
 	);
 }
+
 export function McPixelButton({
 	size = "md",
 	active = false,
