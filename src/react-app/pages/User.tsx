@@ -8,6 +8,8 @@ import { preloadAdvancements } from "../hooks/useAdvancements";
 import { useFavicon } from "../hooks/useFavicon";
 import OnlineDot from "../components/OnlineDot";
 import { seenText, shortId, usePresence } from "../hooks/usePresence";
+import ArmourView from "../components/ArmourView";
+import type { Armour } from "../../worker/armour";
 
 type Entry = {
 	value: number;
@@ -39,6 +41,7 @@ type Profile = {
 	firstJoined: number | null;
 	lastSeen: number | null;
 	lastJoined: number | null;
+	armour: Armour | null;
 };
 
 const CATEGORY_NAMES: Record<string, string> = {
@@ -304,6 +307,10 @@ function User() {
 						(average category position {profile.ranking.averagePosition.toFixed(1)})
 					</span>
 				</p>
+			)}
+
+			{(profile.whitelisted || showStats) && (
+				<ArmourView armour={profile.armour} online={online} />
 			)}
 
 			{(profile.whitelisted || showStats) && (

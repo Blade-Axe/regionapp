@@ -4,6 +4,7 @@ import { legacyToHtml, stripCodes } from "./motd";
 import { DEFAULT_COLUMNS, isKey } from "./metrics";
 import { normalizeId, parseSkins } from "./skins";
 import { seedDev } from "./dev-seed";
+import { parseArmour } from "./armour";
 
 export { McStatus } from "./mc-status";
 const app = new Hono<{ Bindings: Env }>();
@@ -139,6 +140,15 @@ app.post("/api/skins/update", async (c) => {
 	}
 	const body = await c.req.json<{ skins?: Record<string, string> }>();
 	await c.env.MC_STATUS.getByName("main").saveSkins(parseSkins(body.skins));
+	return c.body(null, 204);
+});
+
+app.post("/api/armour/update", async (c) => {
+	if (!c.env.MC_SECRET || c.req.header("Authorization") !== `Bearer ${c.env.MC_SECRET}`) {
+		return c.text("Unauthorized", 401);
+	}
+	const body = await c.req.json<{ armour?: unknown }>();
+	await c.env.MC_STATUS.getByName("main").saveArmour(parseArmour(body.armour));
 	return c.body(null, 204);
 });
 

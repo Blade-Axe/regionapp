@@ -948,3 +948,10 @@
 .mc-select-option.mc-select-option[aria-selected="true"] {
 	color: #ffff55;
 }
+.armour-list {
+	list-style: none;
+	padding: 0;
+	display: grid;
+	gap: 0.5rem;
+	justify-content: center;
+}

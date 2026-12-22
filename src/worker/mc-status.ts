@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { parseAdvancements, type Done } from "./advancements";
+import type { Armour } from "./armour";
 import {
 	BUILTIN,
 	describe,
@@ -368,6 +369,19 @@ export class McStatus extends DurableObject<Env> {
 		}
 	}
 
+	// One stored value for each player. A start of the object reads none of them.
+	async saveArmour(armour: Record<string, Armour>): Promise<void> {
+		const entries = Object.entries(armour);
+		if (entries.length === 0) return;
+		const old = await this.ctx.storage.get<Armour>(entries.map(([id]) => `armour:${id}`));
+		const changed: Record<string, Armour> = {};
+		for (const [id, value] of entries) {
+			const key = `armour:${id}`;
+			if (JSON.stringify(old.get(key)) !== JSON.stringify(value)) changed[key] = value;
+		}
+		if (Object.keys(changed).length > 0) await this.ctx.storage.put(changed);
+	}
+
 	// Sets last joined and last seen from the change of the live player list.
 	// The lists in memory change at once. The stored values follow.
 	private trackPresence(before: McState, after: McState): Promise<unknown> {
@@ -685,7 +699,7 @@ export class McStatus extends DurableObject<Env> {
 	}
 
 	// All statistics of one player, each with its rank among all players.
-	getProfile(name: string) {
+	async getProfile(name: string) {
 		const all = this.loadEveryone();
 		const lower = name.toLowerCase();
 		const me = all.find((p) => p.name.toLowerCase() === lower);
@@ -750,6 +764,7 @@ export class McStatus extends DurableObject<Env> {
 				: null,
 			whitelisted: !this.unlisted.has(me.uuid.replace(/-/g, "").toLowerCase()),
 			advancements: { done: mine, rank: advRank, players: ranked.length },
+			armour:(await this.ctx.storage.get<Armour>(`armour:${me.uuid.replace(/-/g, "").toLowerCase()}`)) ?? null,
 		};
 	}
 
