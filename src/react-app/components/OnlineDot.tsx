@@ -1,31 +1,32 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-type Props = {
-	online: boolean;
-	title: string;
-	// Set both to make the dot clickable. The card shows them.
-	lines?: string[];
-};
+type Props = { online: boolean; afk?: boolean; lines: () => string[] };
 
-function OnlineDot({ online, title, lines }: Props) {
+function OnlineDot({ online, afk, lines }: Props) {
 	const [pos, setPos] = useState<{ top: number; left: number; anchorTop: number } | null>(null);
 	const dotRef = useRef<HTMLSpanElement>(null);
 	const popRef = useRef<HTMLDivElement>(null);
-	const clickable = lines !== undefined;
+	// True after a click. Then the card stays open when the mouse leaves.
+	const pinned = useRef(false);
 	const open = pos !== null;
 
-	const toggle = () => {
-		if (open) {
-			setPos(null);
-			return;
-		}
+	const show = () => {
 		const box = dotRef.current?.getBoundingClientRect();
 		if (!box) return;
-				setPos({
+		setPos({
 			top: box.bottom + 4,
 			left: Math.max(8, Math.min(box.left, window.innerWidth - 296)),
 			anchorTop: box.top,
 		});
+	};
+
+	const toggle = () => {
+		if (open && pinned.current) {
+			setPos(null);
+			return;
+		}
+		pinned.current = true;
+		show();
 	};
 
 		// Opens the card above the dot when it does not fit below the dot.
@@ -65,36 +66,34 @@ function OnlineDot({ online, title, lines }: Props) {
 		};
 	}, [open]);
 
-	return (
+		return (
 		<>
 			<span
 				ref={dotRef}
-				className={`online-dot ${online ? "on" : "off"}${clickable ? " clickable" : ""}`}
-				role={clickable ? "button" : "img"}
-				tabIndex={clickable ? 0 : undefined}
-				aria-expanded={clickable ? open : undefined}
-				aria-label={online ? "Online" : "Offline"}
-				title={title}
-				onClick={clickable ? toggle : undefined}
-				onKeyDown={
-					clickable
-						? (e) => {
-								if (e.key === "Enter" || e.key === " ") {
-									e.preventDefault();
-									toggle();
-								}
-							}
-						: undefined
-				}
+				className={`online-dot ${online ? "on" : "off"}${online && afk ? " afk" : ""} clickable`}
+				role="button"
+				tabIndex={0}
+				aria-expanded={open}
+				aria-label={online ? (afk ? "AFK" : "Online") : "Offline"}
+				onPointerEnter={(e) => {
+					if (e.pointerType !== "mouse" || open) return;
+					pinned.current = false;
+					show();
+				}}
+				onPointerLeave={(e) => {
+					if (e.pointerType === "mouse" && !pinned.current) setPos(null);
+				}}
+				onClick={toggle}
+				onKeyDown={(e) => {
+					if (e.key === "Enter" || e.key === " ") {
+						e.preventDefault();
+						toggle();
+					}
+				}}
 			/>
 			{open && (
-				<div
-					ref={popRef}
-					className="online-pop"
-					role="tooltip"
-					style={{ top: pos.top, left: pos.left }}
-				>
-					{lines?.map((line) => (
+				<div ref={popRef} className="online-pop" role="tooltip" style={{ top: pos.top, left: pos.left }}>
+					{lines().map((line) => (
 						<div key={line}>{line}</div>
 					))}
 				</div>

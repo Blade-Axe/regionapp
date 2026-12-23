@@ -28,7 +28,7 @@ type PluginPayload = {
 	version?: string;
 	days?: number;
 	max?: number;
-	players?: { name: string; uuid: string }[];
+	players?: { name: string; uuid: string; afk?: boolean; afkSince?: number }[];
 	skins?: Record<string, string>;
 };
 
@@ -97,6 +97,8 @@ app.post("/api/minecraft/update", async (c) => {
 		name: String(p.name).slice(0, 32),
 		uuid: normalizeId(String(p.uuid)),
 		skin: null,
+		afk: p.afk === true,
+		afkSince: Number(p.afkSince) || 0,
 	}));
 	const motd = String(body.motd ?? "").slice(0, 500);
 
@@ -125,6 +127,7 @@ app.post("/api/stats/update", async (c) => {
 			first?: number;
 			last?: number;
 			lastJoined?: number;
+			afk?: number;
 		}[];
 	}>(c);
 	const rows = (body.players ?? [])

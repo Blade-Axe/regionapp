@@ -158,6 +158,8 @@ const RANKED: [string, string][] = [["custom", "General"], ...Object.entries(GRO
 export const BUILTIN: Meta[] = [
 	...TIME.map((id) => custom(id, "Time", "time")),
 	{ key: "total:days", label: "In-game days played", group: "Time", kind: "count" },
+	{ key: "total:afk_time", label: "AFK time", group: "Time", kind: "time" },
+	{ key: "total:active_time", label: "Active time", group: "Time", kind: "time" },
 	{ key: "total:last_seen", label: "Last seen", group: "Time", kind: "date" },
 	{ key: "total:first_joined", label: "First joined", group: "Time", kind: "date" },
 	{ key: "total:last_joined", label: "Last joined", group: "Time", kind: "date" },
@@ -229,7 +231,7 @@ export function describe(key: string): Meta {
 // "mined:diamond_ore" or "custom:play_time". Totals start with "total:".
 const TOTAL_CATEGORIES = new Set(TOTALS.map(([c]) => c));
 
-export function flatten(groups: Groups): Flat {
+export function flatten(groups: Groups, afkTicks = 0): Flat {
 	const flat: Flat = {};
 	let totalDistance = 0;
 	const categoryTotals: Record<string, number> = {};
@@ -265,6 +267,9 @@ export function flatten(groups: Groups): Flat {
 	for (const [category] of TOTALS) {
 		flat[`total:${category}`] = categoryTotals[category] ?? 0;
 	}
+	const played = flat["custom:play_time"] ?? 0;
+	flat["total:afk_time"] = Math.min(Math.max(0, Math.floor(afkTicks)), played);
+	flat["total:active_time"] = played - flat["total:afk_time"];
 	return flat;
 }
 

@@ -30,7 +30,7 @@ type Standing = {
 	categories: Record<string, CategoryRank>;
 };
 
-export type McPlayer = { name: string; uuid: string; skin: string | null };
+export type McPlayer = { name: string; uuid: string; skin: string | null; afk?: boolean; afkSince?: number; };
 
 export type McState = {
 	online: boolean;
@@ -59,6 +59,7 @@ export type IngestRow = {
 	first?: number;
 	last?: number;
 	lastJoined?: number;
+	afk?: number;
 };
 
 // The server is offline when the plugin sends nothing for this long.
@@ -170,7 +171,7 @@ export class McStatus extends DurableObject<Env> {
 								typeof row.stats === "string"
 									? (JSON.parse(row.stats) as { stats?: Groups })
 									: row.stats;
-							flat = flatten(parsed.stats ?? {});
+							flat = flatten(parsed.stats ?? {}, Number(row.afk) || 0);
 							json = JSON.stringify(flat);
 						} catch {
 							continue;
@@ -723,12 +724,13 @@ export class McStatus extends DurableObject<Env> {
 		for (const [key, value] of Object.entries(me.flat)) {
 			let rank = 1;
 			// The nearest player above is the one with the lowest value that is still higher.
+			const sign = key === "total:afk_time" ? -1 : 1;
 			let above: Above = null;
 			for (const other of ranked) {
 				const theirs = other.flat[key] ?? 0;
-				if (theirs > value) {
+				if (sign * (theirs - value) > 0) {
 					rank++;
-					if (!above || theirs < above.value) {
+					if (!above || sign * theirs < sign * above.value) {
 						above = {
 							name: other.name,
 							value: theirs,

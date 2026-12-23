@@ -7,7 +7,7 @@ import Advancements, { type AdvProfile } from "../components/Advancements";
 import { preloadAdvancements } from "../hooks/useAdvancements";
 import { useFavicon } from "../hooks/useFavicon";
 import OnlineDot from "../components/OnlineDot";
-import { seenText, shortId, usePresence } from "../hooks/usePresence";
+import { presenceLines, shortId, usePresence } from "../hooks/usePresence";
 import ArmourView from "../components/ArmourView";
 import type { Armour } from "../../worker/armour";
 
@@ -69,6 +69,7 @@ const formatTicks = (ticks: number) => {
 const km = (cm: number) => `${(cm / 100000).toFixed(2)} km`;
 
 function formatValue(category: string, key: string, value: number) {
+	if (category === "total" && key.endsWith("_time")) return formatTicks(value);
 	if (category === "total" && key === "distance") return km(value);
 	if (category === "custom") {
 		if (key.endsWith("_one_cm")) return km(value);
@@ -80,7 +81,7 @@ function formatValue(category: string, key: string, value: number) {
 
 const pretty = (key: string) => {
 	const text = key.replace(/_/g, " ");
-	return text.charAt(0).toUpperCase() + text.slice(1);
+	return (text.charAt(0).toUpperCase() + text.slice(1)).replace(/^Afk/, "AFK");
 };
 
 // Builds the link to the leaderboard with one column. The key is "category:id".
@@ -169,7 +170,7 @@ function Rank({
 							</div>
 							<div>
 								Gap:{" "}
-								{formatValue(category, statKey, entry.above.value - entry.value)}
+								{formatValue(category, statKey, Math.abs(entry.above.value - entry.value))}
 							</div>
 						</>
 					) : (
@@ -247,9 +248,10 @@ function User() {
 
 	const id = shortId(profile.uuid);
 	const online = presence.online.has(id);
+	const afk = presence.afk.has(id);
 	const lastJoined = presence.lastJoined[id] ?? profile.lastJoined;
 	const lastSeen = presence.lastSeen[id] ?? profile.lastSeen;
-	const statusLabel = !presence.ready ? "Status unknown" : online ? "Online" : "Offline";
+	const statusLabel = !presence.ready ? "Status unknown" : online ? (afk ? "AFK" : "Online") : "Offline";
 
 	const categories = Object.keys(profile.stats).sort((a, b) => {
 		const ia = ORDER.indexOf(a);
@@ -273,7 +275,7 @@ function User() {
 				<Link to="/stats">Back to the leaderboard</Link>
 			</p>
 			<p className="lb-player" style={{ justifyContent: "center" }}>
-				<OnlineDot online={online} title={seenText(presence, profile.uuid)} />
+				<OnlineDot online={online} afk={afk} lines={() => presenceLines(presence, profile.uuid)}/>
 				{statusLabel}
 			</p>
 			{profile.firstJoined && (

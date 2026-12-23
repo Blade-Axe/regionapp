@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router";
 import Star from "../components/Star";
 import { useTitle } from "../hooks/useTitle";
 import OnlineDot from "../components/OnlineDot";
-import { presenceLines, seenText, shortId, usePresence } from "../hooks/usePresence";
+import { presenceLines, shortId, usePresence } from "../hooks/usePresence";
 
 type Kind = "time" | "distance" | "tenths" | "count" | "date" | "score";
 type Meta = { key: string; label: string; group: string; kind: Kind; possible?: number };
@@ -52,7 +52,9 @@ function formatMetric(kind: Kind, value: number, possible = 0) {
 }
 
 // Columns where the lowest value is the best. The first click sorts from low to high.
-const LOW_FIRST = new Set(["total:first_joined"]);
+const LOW_FIRST = new Set(["total:first_joined", "total:afk_time"]);
+// For these columns, 0 means "no data". Those rows sort last.
+const ZERO_IS_MISSING = new Set(["total:first_joined"]);
 
 const defaultDir = (key: string | null): "asc" | "desc" =>
 	key === "rank" || (key !== null && LOW_FIRST.has(key)) ? "asc" : "desc";
@@ -188,7 +190,6 @@ function Stats() {
 		}
 		const index = board.columns.findIndex((c) => c.key === sortKey);
 		const sign = dir === "desc" ? 1 : -1;
-		const lowFirst = LOW_FIRST.has(sortKey);
 		const isScore = sortKey.startsWith("score:");
 		// A score column sorts by the category position. Position 0 means no position.
 		const valueOf = (r: Row) => {
@@ -197,7 +198,7 @@ function Stats() {
 				return place ? -place : -Infinity;
 			}
 			const v = r.values[index];
-			return lowFirst && v === 0 ? Infinity : v;
+			return v === 0 && ZERO_IS_MISSING.has(sortKey) ? Infinity : v;
 		};
 		return [...liveRows].sort((a, b) => {
 			const x = valueOf(a);
@@ -414,8 +415,8 @@ function Stats() {
 										<div className="lb-player">
 											<OnlineDot
 												online={presence.online.has(shortId(row.uuid))}
-												title={seenText(presence, row.uuid)}
-												lines={presenceLines(presence, row.uuid)}
+												afk={presence.afk.has(shortId(row.uuid))}
+												lines={() => presenceLines(presence, row.uuid)}
 											/>
 											<Link to={`/user/${encodeURIComponent(row.name)}`} className="lb-name lb-link">
 												<Head

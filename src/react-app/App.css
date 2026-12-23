@@ -1123,3 +1123,7 @@ dialog::backdrop {
 .armour-name.enchanted {
 	text-shadow: 2px 2px 0 #153f3f;
 }
+.online-dot.on.afk {
+	background-color: #ffaa00;
+	border-color: #aa6600;
+}

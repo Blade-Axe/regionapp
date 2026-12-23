@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import Head from "./Head";
 import Star from "../components/Star";
+import OnlineDot from "./OnlineDot";
+import { afkText } from "../hooks/usePresence";
 
 type Status = {
 	online: boolean;
@@ -12,7 +14,7 @@ type Status = {
 	players: {
         online: number;
         max: number;
-        list: { name: string; uuid: string; skin: string | null }[];
+        list: { name: string; uuid: string; skin: string | null; afk?: boolean; afkSince?: number }[];
     };
 };
 
@@ -78,12 +80,12 @@ function MinecraftStatus() {
                     {status.players.list.map((player) => (
                         <li key={player.uuid}>
                             <div className="lb-player">
-                                <Head src={player.skin ? `/api/skin/${player.skin}` : null} />
-                                <Link
-                                    to={`/user/${encodeURIComponent(player.name)}`}
-                                    className="lb-name"
-                                >
-                                    {player.name} <Star uuid={player.uuid} />
+                                {player.afk && <OnlineDot online afk lines={() => [afkText(player.afkSince)]} />}
+                                <Link to={`/user/${encodeURIComponent(player.name)}`} className="lb-name lb-link">
+                                    <Head src={player.skin ? `/api/skin/${player.skin}` : null} />
+                                    <span>
+                                        {player.name} <Star uuid={player.uuid} />
+                                    </span>
                                 </Link>
                             </div>
                         </li>
