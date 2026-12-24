@@ -234,7 +234,7 @@ function ServerAdvancements() {
 											to={`/user/${encodeURIComponent(player.name)}`}
 											className="lb-name lb-link"
 										>
-											<Head src={player.skin ? `/api/skin/${player.skin}` : null} />
+											<Head skin={player.skin} />
 											<span>{player.name}</span>
 										</Link>
 										<span className="srv-player-meta">
@@ -257,7 +257,7 @@ function ServerAdvancements() {
 										to={`/user/${encodeURIComponent(player.name)}`}
 										className="lb-name lb-link"
 									>
-										<Head src={player.skin ? `/api/skin/${player.skin}` : null} grey />
+										<Head skin={player.skin} grey />
 										<span>{player.name}</span>
 									</Link>
 									<span className="srv-player-meta lb-group">locked</span>

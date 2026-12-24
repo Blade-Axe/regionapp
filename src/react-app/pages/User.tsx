@@ -5,6 +5,7 @@ import Star from "../components/Star";
 import { useTitle } from "../hooks/useTitle";
 import Advancements, { type AdvProfile } from "../components/Advancements";
 import { preloadAdvancements } from "../hooks/useAdvancements";
+import { useLiveJson } from "../hooks/useLiveJson";
 import { useFavicon } from "../hooks/useFavicon";
 import OnlineDot from "../components/OnlineDot";
 import { presenceLines, shortId, usePresence } from "../hooks/usePresence";
@@ -31,6 +32,7 @@ type Ranking = {
 	categories: Record<string, CategoryRank>;
 };
 type Profile = {
+	version: number;
 	uuid: string;
 	name: string;
 	skin: string | null;
@@ -160,7 +162,7 @@ function Rank({
 							<div>Above {player}:</div>
 							<div className="lb-player">
 								<Link to={`/user/${encodeURIComponent(entry.above.name)}`} className="lb-name lb-link">
-									<Head src={entry.above.skin ? `/api/skin/${entry.above.skin}` : null} />
+									<Head skin={entry.above.skin} />
 									{entry.above.name} <Star uuid={entry.above.uuid} />
 								</Link>
 							</div>
@@ -184,11 +186,15 @@ function Rank({
 
 function User() {
 	const { name } = useParams();
-	const [profile, setProfile] = useState<Profile | null>(null);
-	const [status, setStatus] = useState<"loading" | "ok" | "missing" | "error">("loading");
     const [sortMode, setSortMode] = useState<"value" | "rank">("value");
 	const [showStats, setShowStats] = useState(false);
 	const presence = usePresence();
+	const { data, failed } = useLiveJson<Profile>(
+		`/api/users/${encodeURIComponent(name ?? "")}`,
+		presence.version,
+	);
+	const profile = data ?? null;
+	const status = failed ? "error" : data === undefined ? "loading" : data ? "ok" : "missing";
 
 	useTitle(
 		status === "ok" && profile && profile.name.toLowerCase() === name?.toLowerCase()
@@ -211,29 +217,8 @@ function User() {
 	useFavicon(faviconSkin, faviconSkin === STEVE);
 
 	useEffect(() => {
-		if (!name) return;
-		let stale = false;
 		preloadAdvancements();
-
-		fetch(`/api/users/${encodeURIComponent(name)}`)
-			.then((res) => {
-				if (res.status === 404) return null;
-				if (!res.ok) throw new Error("Bad response");
-				return res.json() as Promise<Profile>;
-			})
-			.then((data) => {
-				if (stale) return;
-				setProfile(data);
-				setStatus(data ? "ok" : "missing");
-			})
-			.catch(() => {
-				if (!stale) setStatus("error");
-			});
-
-		return () => {
-			stale = true;
-		};
-	}, [name]);
+	}, []);
 
 	if (status === "loading") return <p>Loading player...</p>;
 	if (status === "error") return <p>Player data is not available.</p>;
@@ -263,7 +248,7 @@ function User() {
 		<>
 			<div className="lb-player" style={{ justifyContent: "center" }}>
 				<Head
-					src={profile.skin ? `/api/skin/${profile.skin}` : null}
+					skin={profile.skin}
 					grey={!profile.whitelisted}
 				/>
 				<h1 className="lb-title">

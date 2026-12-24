@@ -4,11 +4,11 @@ import { McPixelButton } from "../components/mc-ui";
 import { Link, useSearchParams } from "react-router";
 import Star from "../components/Star";
 import { useTitle } from "../hooks/useTitle";
+import { useLiveJson } from "../hooks/useLiveJson";
 import OnlineDot from "../components/OnlineDot";
+import { searchMetrics, type Kind, type Meta } from "../../worker/metrics";
 import { presenceLines, shortId, usePresence } from "../hooks/usePresence";
 
-type Kind = "time" | "distance" | "tenths" | "count" | "date" | "score";
-type Meta = { key: string; label: string; group: string; kind: Kind; possible?: number };
 type Row = {
 	uuid: string;
 	name: string;
@@ -18,7 +18,7 @@ type Row = {
 	values: number[];
 	positions: Record<string, number>;
 };
-type Board = { columns: Meta[]; rows: Row[] };
+type Board = { version: number; columns: Meta[]; rows: Row[] };
 type PickerTarget = { index: number | null };
 
 const MAX_COLUMNS = 5;
@@ -59,6 +59,22 @@ const ZERO_IS_MISSING = new Set(["total:first_joined"]);
 const defaultDir = (key: string | null): "asc" | "desc" =>
 	key === "rank" || (key !== null && LOW_FIRST.has(key)) ? "asc" : "desc";
 
+// All statistic keys of the server. The page asks for them one time, when the picker opens.
+let keysCache: Promise<string[]> | null = null;
+function loadKeys(): Promise<string[]> {
+	keysCache ??= fetch("/api/stats/search")
+		.then((res) => {
+			if (!res.ok) throw new Error("Bad response");
+			return res.json() as Promise<{ keys: string[] }>;
+		})
+		.then((data) => data.keys)
+		.catch(() => {
+			keysCache = null;
+			return [];
+		});
+	return keysCache;
+}
+
 function Picker({
 	title,
 	onPick,
@@ -69,17 +85,19 @@ function Picker({
 	onClose: () => void;
 }) {
 	const [query, setQuery] = useState("");
-	const [results, setResults] = useState<Meta[]>([]);
+	const [keys, setKeys] = useState<string[] | null>(null);
 
 	useEffect(() => {
-		const timer = setTimeout(() => {
-			fetch(`/api/stats/search?q=${encodeURIComponent(query)}`)
-				.then((res) => res.json() as Promise<{ results: Meta[] }>)
-				.then((data) => setResults(data.results))
-				.catch(() => setResults([]));
-		}, 250);
-		return () => clearTimeout(timer);
-	}, [query]);
+		let stale = false;
+		void loadKeys().then((list) => {
+			if (!stale) setKeys(list);
+		});
+		return () => {
+			stale = true;
+		};
+	}, []);
+
+	const results = useMemo(() => searchMetrics(keys ?? [], query), [keys, query]);
 
 	return (
 		<div className="lb-picker">
@@ -110,7 +128,7 @@ function Picker({
 				<p className="lb-group">Only the first 100 results show. Type more to narrow them.</p>
 			)}
 			{query !== "" && results.length === 0 && (
-				<p className="lb-group">No statistic found.</p>
+				<p className="lb-group">{keys ? "No statistic found." : "Loading statistics..."}</p>
 			)}
 		</div>
 	);
@@ -124,27 +142,15 @@ function Stats() {
 	const custom = useMemo(() => parseColumns(raw), [raw]);
 	const [dirChoice, setDirChoice] = useState<"desc" | "asc" | null>(null);
 	const [sort, setSort] = useState<string | null>(null);
-	const [board, setBoard] = useState<Board | null>(null);
-	const [error, setError] = useState(false);
 	const [picker, setPicker] = useState<PickerTarget | null>(null);
 	const [showUnlisted, setShowUnlisted] = useState(false);
 	const presence = usePresence();
 
-	useEffect(() => {
-		const params = new URLSearchParams();
-		if (custom) params.set("columns", custom.join(","));
-
-		fetch(`/api/leaderboard?${params.toString()}`)
-			.then((res) => {
-				if (!res.ok) throw new Error("Bad response");
-				return res.json() as Promise<Board>;
-			})
-			.then((data) => {
-				setBoard(data);
-				setError(false);
-			})
-			.catch(() => setError(true));
-	}, [custom]);
+	const query = custom ? `?${new URLSearchParams({ columns: custom.join(",") }).toString()}` : "";
+	const { data: board = null, failed } = useLiveJson<Board>(
+		`/api/leaderboard${query}`,
+		presence.version,
+	);
 
 	// The sort key is a choice of the visitor. If it is not a column, use the first column.
 	const sortKey =
@@ -265,7 +271,7 @@ function Stats() {
 		updateColumns(board.columns.map((c) => c.key).filter((_, i) => i !== index));
 	};
 
-	if (error && !board) return <p>Leaderboard is not available.</p>;
+	if (failed && !board) return <p>Leaderboard is not available.</p>;
 	if (!board) return <p>Loading leaderboard...</p>;
 
 	return (
@@ -420,7 +426,7 @@ function Stats() {
 											/>
 											<Link to={`/user/${encodeURIComponent(row.name)}`} className="lb-name lb-link">
 												<Head
-													src={row.skin ? `/api/skin/${row.skin}` : null}
+													skin={row.skin}
 													grey={!row.whitelisted}
 												/>
 												<span>

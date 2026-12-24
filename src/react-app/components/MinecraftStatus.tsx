@@ -4,6 +4,7 @@ import Head from "./Head";
 import Star from "../components/Star";
 import OnlineDot from "./OnlineDot";
 import { afkText } from "../hooks/usePresence";
+import { openLive } from "../hooks/liveSocket";
 
 type Status = {
 	online: boolean;
@@ -22,33 +23,17 @@ function MinecraftStatus() {
 	const [status, setStatus] = useState<Status | null>(null);
 	const [error, setError] = useState(false);
 
-	useEffect(() => {
-        let ws: WebSocket | null = null;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        let stopped = false;
-
-        const connect = () => {
-            const protocol = location.protocol === "https:" ? "wss" : "ws";
-            ws = new WebSocket(`${protocol}://${location.host}/api/minecraft/live`);
-
-            ws.onopen = () => setError(false);
-            ws.onmessage = (event) => setStatus(JSON.parse(event.data) as Status);
-            ws.onerror = () => {
-                if (!stopped) setError(true);
-            };
-            ws.onclose = () => {
-                if (!stopped) timer = setTimeout(connect, 3000);
-            };
-        };
-
-        connect();
-
-        return () => {
-            stopped = true;
-            clearTimeout(timer);
-            ws?.close();
-        };
-    }, []);
+	useEffect(
+		() =>
+			openLive(
+				(text) => {
+					setStatus(JSON.parse(text) as Status);
+					setError(false);
+				},
+				() => setError(true),
+			),
+		[],
+	);
 
 	if (error && !status) {
         return <div className="mc-status">Status is not available.</div>;
@@ -82,7 +67,7 @@ function MinecraftStatus() {
                             <div className="lb-player">
                                 {player.afk && <OnlineDot online afk lines={() => [afkText(player.afkSince)]} />}
                                 <Link to={`/user/${encodeURIComponent(player.name)}`} className="lb-name lb-link">
-                                    <Head src={player.skin ? `/api/skin/${player.skin}` : null} />
+                                    <Head skin={player.skin} />
                                     <span>
                                         {player.name} <Star uuid={player.uuid} />
                                     </span>

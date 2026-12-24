@@ -7,14 +7,10 @@
 		"pattern": "region.obphi.com/*", "zone_name": "obphi.com"
 	}],
 	"workers_dev": true,
-	"vars": { "MC_SERVER": "region.obphi.com" },
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "regionapp",
 	"main": "./src/worker/index.ts",
 	"compatibility_date": "2025-10-08",
-	"compatibility_flags": [
-		"nodejs_compat"
-	],
 	"observability": {
 		"enabled": true
 	},
@@ -22,7 +18,7 @@
 	"assets": {
 		"directory": "./dist/client",
 		"not_found_handling": "single-page-application",
-		"run_worker_first": ["/api/*", "/map/*"]
+		"run_worker_first": ["/api/*"]
 	},
 	"durable_objects": {
 		"bindings": [{ "name": "MC_STATUS", "class_name": "McStatus" }]

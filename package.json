@@ -13,8 +13,6 @@
   },
   "dependencies": {
     "@hackernoon/pixel-icon-library": "^1.1.0",
-    "@imumd/mcicons": "https://github.com/iMumd/mcicons/releases/download/v2.1.1/mcicons-2.1.1.tgz",
-    "fast-png": "^8.0.0",
     "hono": "^4.13.16",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -23,6 +21,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.67.0",
     "@eslint/js": "9.39.1",
+    "@imumd/mcicons": "https://github.com/iMumd/mcicons/releases/download/v2.1.1/mcicons-2.1.1.tgz",
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.5",
     "@types/react": "^19.2.7",
@@ -34,6 +33,7 @@
     "eslint-plugin-react-refresh": "0.4.24",
     "fflate": "^0.8.4",
     "globals": "16.5.0",
+    "sharp": "^0.35.5",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.72.1",
     "vite": "^7.0.0",
@@ -46,6 +46,7 @@
     "check": "tsc && vite build && wrangler deploy --dry-run",
     "deploy": "wrangler deploy",
     "dev": "vite",
+    "icons": "node scripts/build-icons.mjs",
     "lint": "eslint .",
     "preview": "npm run build && vite preview"
   },

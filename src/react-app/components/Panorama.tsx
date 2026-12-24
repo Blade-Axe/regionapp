@@ -3,7 +3,7 @@ import { McPixelButton } from "./mc-ui";
 
 const FACES = [0, 1, 2, 3, 4, 5];
 const KEY = "panorama-paused";
-const SETS = ["night", "day", "overworld", "underground", "nether"];
+const SETS = ["night", "day", "overworld", "nether", "underground"];
 const SPEED = (Math.PI * 2) / 180; // 1 revolution per 180s
 const PITCH = (8 * Math.PI) / 180;
 
@@ -49,13 +49,32 @@ function getThemeFaceUrls(): string[] {
 	});
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-	return new Promise((resolve, reject) => {
-		const img = new Image();
-		img.onload = () => resolve(img);
-		img.onerror = reject;
-		img.src = src;
-	});
+// The files stay in memory, so a theme change does not wait for the network.
+const files = new Map<string, Promise<Blob>>();
+
+function getFile(url: string): Promise<Blob> {
+	let file = files.get(url);
+	if (!file) {
+		file = fetch(url, { priority: "low" }).then((res) => {
+			if (!res.ok) throw new Error(`${url}: ${res.status}`);
+			return res.blob();
+		});
+		file.catch(() => files.delete(url));
+		files.set(url, file);
+	}
+	return file;
+}
+
+const setUrls = (set: string) => FACES.map((i) => `/panorama/${set}/panorama_${i}.webp`);
+
+// Downloads the pictures of the other themes, one at a time, after the page is ready.
+async function preloadFiles() {
+	const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
+	if (connection?.saveData) return;
+	if (document.readyState !== "complete") {
+		await new Promise((done) => window.addEventListener("load", done, { once: true }));
+	}
+	for (const url of SETS.flatMap(setUrls)) await getFile(url).catch(() => {});
 }
 
 function Panorama() {
@@ -63,47 +82,6 @@ function Panorama() {
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const pausedRef = useRef(paused);
 	pausedRef.current = paused;
-
-	// Stagger preloading one image at a time so decoding doesn't hitch the frame rate.
-	useEffect(() => {
-		let cancelled = false;
-		const queue = SETS.flatMap((set) =>
-			FACES.map((i) => `/panorama/${set}/panorama_${i}.webp`)
-		);
-
-		let idleId = 0;
-		let timerId = 0;
-
-		function schedule(): void {
-			if (typeof window.requestIdleCallback === "function") {
-				idleId = window.requestIdleCallback(step);
-			} else {
-				timerId = window.setTimeout(step, 50);
-			}
-		}
-
-		function step(): void {
-			if (cancelled) return;
-			const src = queue.shift();
-			if (!src) return;
-			const img = new Image();
-			img.src = src;
-			img.decode()
-				.catch(() => {})
-				.finally(() => {
-					if (!cancelled) schedule();
-				});
-		}
-
-		timerId = window.setTimeout(schedule, 1500);
-		return () => {
-			cancelled = true;
-			window.clearTimeout(timerId);
-			if (idleId && typeof window.cancelIdleCallback === "function") {
-				window.cancelIdleCallback(idleId);
-			}
-		};
-	}, []);
 
 	// Keeps the button above the footer.
 	useEffect(() => {
@@ -167,13 +145,6 @@ function Panorama() {
 		const uYaw = gl.getUniformLocation(prog, "uYaw");
 		const uPitch = gl.getUniformLocation(prog, "uPitch");
 
-		const tex = gl.createTexture();
-		gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
-		gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-		gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-		gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-		gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-
 		// Match CSS cube face indices: 0=front(+Z), 1=right(+X), 2=back(-Z), 3=left(-X), 4=top(+Y), 5=bottom(-Y)
 		const targets = [
 			gl.TEXTURE_CUBE_MAP_POSITIVE_Z,
@@ -184,31 +155,61 @@ function Panorama() {
 			gl.TEXTURE_CUBE_MAP_NEGATIVE_Y,
 		];
 
-		// Initialize 1x1 placeholders so WebGL doesn't warn before images arrive
-		const px = new Uint8Array([0, 0, 0, 255]);
-		for (const target of targets) {
-			gl.texImage2D(target, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
-		}
+		const createTexture = (faces: ImageBitmap[]) => {
+			const tex = gl.createTexture();
+			gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
+			gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+			gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+			gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+			gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+			faces.forEach((face, i) => {
+				gl.texImage2D(targets[i], 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, face);
+				face.close();
+			});
+			gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+			return tex;
+		};
 
-		let ready = false;
+		// One texture for each theme. A theme change only selects a different texture.
+		const textures = new Map<string, Promise<WebGLTexture | null>>();
+		const prepare = (urls: string[]) => {
+			const key = urls.join();
+			let texture = textures.get(key);
+			if (!texture) {
+				texture = Promise.all(
+					urls.map(async (url) => createImageBitmap(await getFile(url))),
+				).then(createTexture);
+				texture.catch(() => textures.delete(key));
+				textures.set(key, texture);
+			}
+			return texture;
+		};
+
+		let current: WebGLTexture | null = null;
 		let uploadToken = 0;
 
 		const loadTheme = () => {
 			const token = ++uploadToken;
-			const urls = getThemeFaceUrls();
-			Promise.all(urls.map(loadImage))
-				.then((imgs) => {
+			prepare(getThemeFaceUrls())
+				.then((texture) => {
 					if (token !== uploadToken) return;
-					gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
-					imgs.forEach((img, i) => {
-						gl.texImage2D(targets[i], 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-					});
-					gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
-					ready = true;
+					if (!current) void preloadFiles();
+					current = texture;
 					draw();
 				})
 				.catch(() => {});
 		};
+
+		// The visitor points at the theme control, so a theme change can come next.
+		// The textures use much graphics memory, so they are not made before this moment.
+		const onThemeControl = (e: Event) => {
+			if (!(e.target as Element).closest?.(".theme-dropdown")) return;
+			document.removeEventListener("pointerover", onThemeControl);
+			document.removeEventListener("focusin", onThemeControl);
+			for (const set of SETS) prepare(setUrls(set)).catch(() => {});
+		};
+		document.addEventListener("pointerover", onThemeControl);
+		document.addEventListener("focusin", onThemeControl);
 
 		const resize = () => {
 			const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -227,8 +228,9 @@ function Panorama() {
 		const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 		const draw = () => {
-			if (!ready) return;
+			if (!current) return;
 			resize();
+			gl.bindTexture(gl.TEXTURE_CUBE_MAP, current);
 			gl.uniform2f(uRes, canvas.width, canvas.height);
 			gl.uniform1f(uYaw, yaw);
 			gl.uniform1f(uPitch, PITCH);
@@ -260,7 +262,9 @@ function Panorama() {
 			cancelAnimationFrame(rafId);
 			themeObserver.disconnect();
 			window.removeEventListener("resize", draw);
-			gl.deleteTexture(tex);
+			document.removeEventListener("pointerover", onThemeControl);
+			document.removeEventListener("focusin", onThemeControl);
+			for (const texture of textures.values()) texture.then((t) => gl.deleteTexture(t), () => {});
 			gl.deleteBuffer(buf);
 			gl.deleteProgram(prog);
 		};

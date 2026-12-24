@@ -62,8 +62,8 @@ function statsFor(p: Seed, n: number): string {
 }
 
 export async function seedDev(stub: DurableObjectStub<McStatus>): Promise<void> {
-	// savePlayers skips rows that did not change, so a second call costs little.
-	await stub.savePlayers(
+	// ingestStats skips rows that did not change, so a second call costs little.
+	await stub.ingestStats(
 		PLAYERS.map((p, i) => ({ uuid: p.uuid, name: p.name, stats: statsFor(p, i) })),
 	);
 
@@ -92,7 +92,7 @@ export async function seedDev(stub: DurableObjectStub<McStatus>): Promise<void> 
 		players: { online: online.length, max: 20, list: online },
 	});
 
-	await stub.saveWhitelist(
+	await stub.ingestStats(
 		PLAYERS.map((p, i) => ({ uuid: p.uuid, whitelisted: i !== 5 && i !== 9 })),
 	);
 

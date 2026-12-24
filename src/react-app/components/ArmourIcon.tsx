@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { ArmourItem, Slot } from "../../worker/armour";
 
 const TRIM_IMAGES: Record<Slot, [suffix: string, src: string]> = {
@@ -35,10 +35,73 @@ const enchantText = ({ id, level }: { id: string; level: number }) => {
 	return level === 1 && NO_LEVEL.has(id) ? name : `${name} ${ROMAN[level] ?? level}`;
 };
 
-// Copies the full address of the icon, so the glint has the same shape.
+// Copies the picture of the icon and its place in the sheet, so the glint has the same shape.
 const setMask = (el: HTMLSpanElement | null) => {
-	if (el) el.style.setProperty("--glint-mask", getComputedStyle(el).backgroundImage);
+	if (!el) return;
+	const { backgroundImage, backgroundPosition, backgroundSize } = getComputedStyle(el);
+	el.style.setProperty("--glint-mask", `${backgroundImage} ${backgroundPosition} / ${backgroundSize}`);
 };
+
+// For an item that is not in the icon sheets. The browser asks for this address only then.
+const singleIcon = (id: string) =>
+	({ "--mc-icon": `url("https://mcicons.mumd.dev/releases/v2.1.1/icons/minecraft_${id}.png")` }) as CSSProperties;
+
+const loadImage = async (src: string) => {
+	const image = new Image();
+	image.src = src;
+	await image.decode();
+	return image;
+};
+
+// Draws the armour and its trim into one picture. Two separate pictures do not always
+// round to the same screen pixels, and then the trim shows stray lines.
+function Trim({ src, colour }: { src: string; colour: string }) {
+	const ref = useRef<HTMLCanvasElement>(null);
+
+	useEffect(() => {
+		const canvas = ref.current;
+		const icon = canvas?.parentElement;
+		const ctx = canvas?.getContext("2d");
+		if (!canvas || !icon || !ctx) return;
+		let stopped = false;
+
+		const { backgroundImage, backgroundPosition, backgroundSize, width } = getComputedStyle(icon);
+		const iconSrc = backgroundImage.match(/url\("(.*?)"\)/)?.[1];
+		if (!iconSrc) return;
+
+		Promise.all([loadImage(iconSrc), loadImage(src)])
+			.then(([sheet, trim]) => {
+				if (stopped) return;
+				const { width: w, height: h } = canvas;
+
+				// The trim is grey. It gets the colour of the material, and keeps its shape.
+				ctx.imageSmoothingEnabled = false;
+				ctx.drawImage(trim, 0, 0, w, h);
+				ctx.globalCompositeOperation = "multiply";
+				ctx.fillStyle = colour;
+				ctx.fillRect(0, 0, w, h);
+				ctx.globalCompositeOperation = "destination-in";
+				ctx.drawImage(trim, 0, 0, w, h);
+
+				// The armour goes behind the trim. An icon that is not in a sheet fills its picture.
+				ctx.globalCompositeOperation = "destination-over";
+				const [x, y] = backgroundPosition.split(" ").map(parseFloat);
+				const scale = sheet.naturalWidth / parseFloat(backgroundSize);
+				if (Number.isNaN(scale)) ctx.drawImage(sheet, 0, 0, w, h);
+				else {
+					const size = parseFloat(width) * scale;
+					ctx.drawImage(sheet, -x * scale, -y * scale, size, size, 0, 0, w, h);
+				}
+				icon.style.backgroundImage = "none";
+			})
+			.catch(() => {});
+		return () => {
+			stopped = true;
+		};
+	}, [src, colour]);
+
+	return <canvas ref={ref} className="armour-trim" width={64} height={64} />;
+}
 
 function ArmourIcon({ item, slot }: { item: ArmourItem; slot: Slot }) {
 	const [hover, setHover] = useState(false);
@@ -85,7 +148,6 @@ function ArmourIcon({ item, slot }: { item: ArmourItem; slot: Slot }) {
 
 	const [suffix, trimSrc] = TRIM_IMAGES[slot];
 	const trim = item.trim && item.id.endsWith(suffix) ? item.trim : null;
-	const colour = trim ? (TRIM_COLOURS[trim.material] ?? "#ffffff") : undefined;
 
 	return (
 		<>
@@ -108,21 +170,13 @@ function ArmourIcon({ item, slot }: { item: ArmourItem; slot: Slot }) {
 				}}
 			>
 				<span
-					key={item.id}
+					key={`${item.id} ${trim?.material} ${item.glint}`}
 					ref={item.glint ? setMask : undefined}
+					style={singleIcon(item.id)}
 					className={`mc mc-${item.id.replace(/_/g, "-")} mc-xl armour-icon${item.glint ? " mc-glint" : ""}`}
 					aria-hidden="true"
 				>
-					{trim && (
-						<span
-							className="armour-trim"
-							style={{
-								backgroundColor: colour,
-								backgroundImage: `url("${trimSrc}")`,
-								maskImage: `url("${trimSrc}")`,
-							}}
-						></span>
-					)}
+					{trim && <Trim src={trimSrc} colour={TRIM_COLOURS[trim.material] ?? "#ffffff"} />}
 				</span>
 			</button>
 			{open && (

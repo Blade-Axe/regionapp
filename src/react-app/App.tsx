@@ -5,7 +5,6 @@ import Home from "./pages/Home";
 import About from "./pages/About";
 import Stats from "./pages/Stats";
 import User from "./pages/User";
-import UiKit from "./pages/UiKit";
 import Panorama from "./components/Panorama";
 
 function App() {
@@ -19,7 +18,6 @@ function App() {
 					<Route path="/about" element={<About />} />
 					<Route path="/stats" element={<Stats />} />
 					<Route path="/user/:name" element={<User />} />
-					<Route path="/ui" element={<UiKit />} />
 				</Routes>
 			</main>
 			<Footer />

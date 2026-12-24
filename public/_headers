@@ -1,0 +1,21 @@
+# How long a browser keeps a file before it asks for it again.
+# The name of a file in /assets changes when its content changes.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+# These names stay the same. A changed picture can take one day to show.
+/panorama/*
+  Cache-Control: public, max-age=86400
+/about/*
+  Cache-Control: public, max-age=86400
+/advancements/*
+  Cache-Control: public, max-age=86400
+/armour/*
+  Cache-Control: public, max-age=86400
+/buttons/*
+  Cache-Control: public, max-age=86400
+/fonts/*
+  Cache-Control: public, max-age=86400
+/glint/*
+  Cache-Control: public, max-age=86400
+/skins/*
+  Cache-Control: public, max-age=86400

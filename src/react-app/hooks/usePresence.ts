@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { openLive } from "./liveSocket";
 
 export type Presence = {
 	ready: boolean;
+	version: number; // of the statistics
 	online: Set<string>;
 	afk: Map<string, number>;
 	lastSeen: Record<string, number>;
@@ -10,12 +12,13 @@ export type Presence = {
 
 type Message = {
 	online?: boolean;
+	version?: number;
 	players?: { list?: { uuid: string; afk?: boolean; afkSince?: number }[] };
 	lastSeen?: Record<string, number>;
 	lastJoined?: Record<string, number>;
 };
 
-const NONE: Presence = { ready: false, online: new Set(), afk: new Map(), lastSeen: {}, lastJoined: {} };
+const NONE: Presence = { ready: false, version: 0, online: new Set(), afk: new Map(), lastSeen: {}, lastJoined: {} };
 
 // The Worker sends ids without dashes. The leaderboard sends ids with dashes.
 export const shortId = (uuid: string) => uuid.replace(/-/g, "").toLowerCase();
@@ -59,19 +62,14 @@ export function presenceLines(p: Presence, uuid: string): string[] {
 export function usePresence(): Presence {
 	const [presence, setPresence] = useState<Presence>(NONE);
 
-	useEffect(() => {
-		let ws: WebSocket | null = null;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		let stopped = false;
-
-		const connect = () => {
-			const protocol = location.protocol === "https:" ? "wss" : "ws";
-			ws = new WebSocket(`${protocol}://${location.host}/api/minecraft/live`);
-			ws.onmessage = (event) => {
-				const data = JSON.parse(event.data) as Message;
+	useEffect(
+		() =>
+			openLive((text) => {
+				const data = JSON.parse(text) as Message;
 				const list = data.online ? (data.players?.list ?? []) : [];
 				setPresence({
 					ready: true,
+					version: data.version ?? 0,
 					online: new Set(list.map((p) => shortId(p.uuid))),
 					afk: new Map(
 						list.filter((p) => p.afk).map((p): [string, number] => [shortId(p.uuid), p.afkSince ?? 0]),
@@ -79,19 +77,9 @@ export function usePresence(): Presence {
 					lastSeen: data.lastSeen ?? {},
 					lastJoined: data.lastJoined ?? {},
 				});
-			};
-			ws.onclose = () => {
-				if (!stopped) timer = setTimeout(connect, 3000);
-			};
-		};
-
-		connect();
-		return () => {
-			stopped = true;
-			clearTimeout(timer);
-			ws?.close();
-		};
-	}, []);
+			}),
+		[],
+	);
 
 	return presence;
 }

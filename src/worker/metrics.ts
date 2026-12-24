@@ -227,6 +227,22 @@ export function describe(key: string): Meta {
 	};
 }
 
+// Finds the statistics that have all words of the query. An empty query gives the built-in list.
+// The Worker and the page use the same function.
+export function searchMetrics(keys: Iterable<string>, query: string, limit = 100): Meta[] {
+	const terms = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 4);
+	const matchesAll = (text: string) => terms.every((t) => text.includes(t));
+
+	const found = BUILTIN.filter((m) => matchesAll(`${m.key} ${m.label}`.toLowerCase()));
+	if (terms.length === 0) return found;
+
+	for (const key of keys) {
+		if (found.length >= limit) break;
+		if (matchesAll(key.toLowerCase())) found.push(describe(key));
+	}
+	return found.slice(0, limit);
+}
+
 // Turns the nested file of the game into one flat list. Keys look like
 // "mined:diamond_ore" or "custom:play_time". Totals start with "total:".
 const TOTAL_CATEGORIES = new Set(TOTALS.map(([c]) => c));

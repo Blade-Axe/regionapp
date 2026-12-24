@@ -2,12 +2,12 @@ import { DurableObject } from "cloudflare:workers";
 import { parseAdvancements, type Done } from "./advancements";
 import type { Armour } from "./armour";
 import {
-	BUILTIN,
 	describe,
 	flatten,
 	isBuiltin,
 	isKey,
 	nest,
+	searchMetrics,
 	type Flat,
 	type Groups,
 	type Meta,
@@ -64,7 +64,7 @@ export type IngestRow = {
 
 // The server is offline when the plugin sends nothing for this long.
 // Use at least 3 times the heartbeat of the plugin.
-const OFFLINE_AFTER_MS = 180_000;
+const OFFLINE_AFTER_MS = 240_000;
 
 export class McStatus extends DurableObject<Env> {
 	// These two lists live in memory. Each one is also stored as ONE value.
@@ -86,6 +86,8 @@ export class McStatus extends DurableObject<Env> {
 	private standings: Standing[] | null = null;
 	// The last day count that the plugin sent. It stays when the server is offline.
 	private lastDays = 0;
+	// The time of the last change of the statistics. The pages use it to ask for new data.
+	private version = 0;
 	// The finished advancements of each player. It is cleared when a row changes.
 	private advAll: Map<string, Done> | null = null;
 
@@ -110,7 +112,7 @@ export class McStatus extends DurableObject<Env> {
 		`);
 
 		ctx.blockConcurrencyWhile(async () => {
-			const [catalog, skins, unlisted, lastDays, state, firstJoined, lastSeen, lastJoined] = await Promise.all([
+			const [catalog, skins, unlisted, lastDays, state, firstJoined, lastSeen, lastJoined, version] = await Promise.all([
 				ctx.storage.get<string[]>("catalog"),
 				ctx.storage.get<Record<string, string>>("skins"),
 				ctx.storage.get<string[]>("unlisted"),
@@ -119,12 +121,10 @@ export class McStatus extends DurableObject<Env> {
 				ctx.storage.get<Record<string, number>>("firstJoined"),
 				ctx.storage.get<Record<string, number>>("lastSeen"),
 				ctx.storage.get<Record<string, number>>("lastJoined"),
+				ctx.storage.get<number>("version"),
 			]);
+			this.version = version ?? 0;
 			this.state = state ?? EMPTY;
-			if (catalog === undefined && skins === undefined) {
-				await this.migrate();
-				return;
-			}
 			this.catalog = new Set(catalog ?? []);
 			this.skins = new Map(Object.entries(skins ?? {}));
 			this.unlisted = new Set(unlisted ?? []);
@@ -138,6 +138,7 @@ export class McStatus extends DurableObject<Env> {
 	async ingestStats(rows: IngestRow[]): Promise<string[]> {
 		if (rows.length === 0) return [];
 		const sql = this.ctx.storage.sql;
+		let rowChanged = false;
 		let catalogAdded = false;
 		let whitelistChanged = false;
 		let firstChanged = false;
@@ -198,6 +199,7 @@ export class McStatus extends DurableObject<Env> {
 						json,
 						Date.now(),
 					);
+					rowChanged = true;
 
 					if (this.everyone) {
 						this.everyone.set(row.uuid, { uuid: row.uuid, name, flat });
@@ -245,6 +247,7 @@ export class McStatus extends DurableObject<Env> {
 						json,
 						Date.now(),
 					);
+					rowChanged = true;
 					if (this.advAll) {
 						this.advAll.set(row.uuid, done);
 					}
@@ -310,51 +313,24 @@ export class McStatus extends DurableObject<Env> {
 		if (lastJoinedChanged) {
 			puts.push(this.ctx.storage.put("lastJoined", Object.fromEntries(this.lastJoined)));
 		}
+		const changed = rowChanged || puts.length > 0;
+		if (changed) puts.push(this.newVersion());
 		if (puts.length > 0) await Promise.all(puts);
+		// The message has the new version. The open pages then load the new statistics.
+		if (changed) this.broadcast(this.state);
 
 		return this.missingSkins(rows.map((r) => r.uuid));
 	}
 
-	async savePlayers(rows: { uuid: string; name: string; stats: string }[]): Promise<void> {
-		await this.ingestStats(rows);
-	}
-
-	async saveWhitelist(entries: { uuid: string; whitelisted: boolean }[]): Promise<void> {
-		await this.ingestStats(entries);
+	private newVersion(): Promise<void> {
+		this.version = Math.max(Date.now(), this.version + 1);
+		return this.ctx.storage.put("version", this.version);
 	}
 
 	async heartbeat(): Promise<boolean> {
 		if (!this.state.online) return false;
 		await this.ctx.storage.setAlarm(Date.now() + OFFLINE_AFTER_MS);
 		return true;
-	}
-
-	// Runs one time. It copies the two old tables into two stored values.
-	// Then it deletes the tables. You can delete this method after one deploy.
-	private async migrate(): Promise<void> {
-		const sql = this.ctx.storage.sql;
-		let keys: string[] = [];
-		let skins: Record<string, string> = {};
-		try {
-			keys = sql
-				.exec<{ key: string }>("SELECT key FROM catalog")
-				.toArray()
-				.map((r) => r.key)
-				.sort();
-			skins = Object.fromEntries(
-				sql
-					.exec<{ uuid: string; hash: string }>("SELECT uuid, hash FROM skins")
-					.toArray()
-					.map((r) => [r.uuid, r.hash]),
-			);
-		} catch {
-			// The old tables do not exist. Start with empty lists.
-		}
-		await this.ctx.storage.put({ catalog: keys, skins });
-		this.catalog = new Set(keys);
-		this.skins = new Map(Object.entries(skins));
-		sql.exec("DROP TABLE IF EXISTS catalog");
-		sql.exec("DROP TABLE IF EXISTS skins");
 	}
 
 	async saveSkins(skins: Record<string, string>): Promise<void> {
@@ -366,7 +342,10 @@ export class McStatus extends DurableObject<Env> {
 			}
 		}
 		if (changed) {
-			await this.ctx.storage.put("skins", Object.fromEntries(this.skins));
+			await Promise.all([
+				this.ctx.storage.put("skins", Object.fromEntries(this.skins)),
+				this.newVersion(),
+			]);
 		}
 	}
 
@@ -420,6 +399,7 @@ export class McStatus extends DurableObject<Env> {
 	private message(state: McState): string {
 		return JSON.stringify({
 			...state,
+			version: this.version,
 			lastSeen: Object.fromEntries(this.lastSeen),
 			lastJoined: Object.fromEntries(this.lastJoined),
 		});
@@ -444,7 +424,7 @@ export class McStatus extends DurableObject<Env> {
 	}
 
 	// Adds the number of possible statistics to each category column.
-	getColumns(keys: string[]): Meta[] {
+	private getColumns(keys: string[]): Meta[] {
 		const categories = this.loadStandings()[0]?.categories;
 		return keys.map((key) => {
 			const meta = describe(key);
@@ -453,10 +433,11 @@ export class McStatus extends DurableObject<Env> {
 		});
 	}
 
-	getLeaderboard(columns: string[]) {
+	// This method and the other page methods return JSON text. The Worker does not parse it again.
+	getLeaderboard(columns: string[]): string {
 		const standings = new Map(this.loadStandings().map((s) => [s.uuid, s]));
 		const adv = this.loadAdv();
-		return this.loadEveryone().map((p) => {
+		const rows = this.loadEveryone().map((p) => {
 			const id = p.uuid.replace(/-/g, "").toLowerCase();
 			const standing = standings.get(p.uuid);
 			return {
@@ -480,32 +461,28 @@ export class McStatus extends DurableObject<Env> {
 				whitelisted: !this.unlisted.has(id),
 			};
 		});
+		return JSON.stringify({ version: this.version, columns: this.getColumns(columns), rows });
 	}
 
-	// The search reads the list in memory. It does not read any database rows.
-	searchCatalog(query: string, limit = 100): Meta[] {
-		const terms = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 4);
-		const matchesAll = (text: string) => terms.every((t) => text.includes(t));
-
-		const builtin = BUILTIN.filter((m) => matchesAll(`${m.key} ${m.label}`.toLowerCase()));
-		if (terms.length === 0) return builtin;
-
-		const found: Meta[] = [];
-		for (const key of this.catalog) {
-			if (found.length >= limit) break;
-			if (matchesAll(key.toLowerCase())) found.push(describe(key));
-		}
-		return [...builtin, ...found].slice(0, limit);
+	// Both read the list in memory. They do not read any database rows.
+	getCatalog(): string {
+		return JSON.stringify({ keys: [...this.catalog] });
 	}
 
-	getPlayer(uuid: string) {
+	searchCatalog(query: string): string {
+		return JSON.stringify({ results: searchMetrics(this.catalog, query) });
+	}
+
+	getPlayer(uuid: string): string | null {
 		const row = this.ctx.storage.sql
 			.exec<{ name: string; flat: string }>(
 				"SELECT name, flat FROM player_flat WHERE uuid = ?",
 				uuid,
 			)
 			.toArray()[0];
-		return row ? { name: row.name, stats: nest(JSON.parse(row.flat) as Flat) } : null;
+		return row
+			? JSON.stringify({ name: row.name, stats: nest(JSON.parse(row.flat) as Flat) })
+			: null;
 	}
 
 	// Reads all rows one time. Later calls use the copy in memory.
@@ -636,14 +613,15 @@ export class McStatus extends DurableObject<Env> {
 	}
 
 	// The three best players. The page uses this list to draw the stars.
-	getTop(): { uuid: string; name: string }[] {
-		return this.loadStandings()
+	getTop(): string {
+		const top = this.loadStandings()
 			.slice(0, 3)
 			.map((s) => ({ uuid: s.uuid.replace(/-/g, "").toLowerCase(), name: s.name }));
+		return JSON.stringify({ top });
 	}
 
 	// Adds up the statistics of all players, also the players who are not whitelisted.
-	getServerTotals() {
+	getServerTotals(): string {
 		const KEYS = [
 			"custom:play_time",
 			"custom:deaths",
@@ -662,11 +640,11 @@ export class McStatus extends DurableObject<Env> {
 		for (const key of KEYS) {
 			totals[key] = players.reduce((sum, p) => sum + (p.flat[key] ?? 0), 0);
 		}
-		return { players: players.length, days: this.lastDays, totals };
+		return JSON.stringify({ players: players.length, days: this.lastDays, totals });
 	}
 
 	// For each advancement: the whitelisted players who have it.
-	getServerAdvancements() {
+	getServerAdvancements(): string {
 		const short = (uuid: string) => uuid.replace(/-/g, "").toLowerCase();
 		const adv = this.loadAdv();
 		const players = this.loadEveryone()
@@ -681,26 +659,27 @@ export class McStatus extends DurableObject<Env> {
 		});
 		for (const list of Object.values(done)) list.sort((a, b) => a[1] - b[1]);
 
-		return {
+		return JSON.stringify({
 			players: players.map((p) => ({
 				uuid: p.uuid,
 				name: p.name,
 				skin: this.skins.get(short(p.uuid)) ?? null,
 			})),
 			done,
-		};
+		});
 	}
 
 	// The names of the whitelisted players, for the compare list.
-	getNames(): string[] {
-		return this.loadEveryone()
+	getNames(): string {
+		const names = this.loadEveryone()
 			.filter((p) => !this.unlisted.has(p.uuid.replace(/-/g, "").toLowerCase()))
 			.map((p) => p.name)
 			.sort((a, b) => a.localeCompare(b));
+		return JSON.stringify({ names });
 	}
 
 	// All statistics of one player, each with its rank among all players.
-	async getProfile(name: string) {
+	async getProfile(name: string): Promise<string | null> {
 		const all = this.loadEveryone();
 		const lower = name.toLowerCase();
 		const me = all.find((p) => p.name.toLowerCase() === lower);
@@ -748,7 +727,8 @@ export class McStatus extends DurableObject<Env> {
 		const standings = this.loadStandings();
 		const standing = standings.find((s) => s.uuid === me.uuid);
 
-		return {
+		return JSON.stringify({
+			version: this.version,
 			uuid: me.uuid,
 			name: me.name,
 			skin: this.skins.get(me.uuid.replace(/-/g, "").toLowerCase()) ?? null,
@@ -767,7 +747,7 @@ export class McStatus extends DurableObject<Env> {
 			whitelisted: !this.unlisted.has(me.uuid.replace(/-/g, "").toLowerCase()),
 			advancements: { done: mine, rank: advRank, players: ranked.length },
 			armour:(await this.ctx.storage.get<Armour>(`armour:${me.uuid.replace(/-/g, "").toLowerCase()}`)) ?? null,
-		};
+		});
 	}
 
 	async getState(): Promise<McState> {
@@ -807,12 +787,29 @@ export class McStatus extends DurableObject<Env> {
 		await this.setState(EMPTY);
 	}
 
-	async fetch(): Promise<Response> {
+	// Two requests come here: the stats push of the plugin (POST) and the live WebSocket (GET).
+	async fetch(request: Request): Promise<Response> {
+		if (request.method === "POST") return this.receiveStats(request);
+
 		const pair = new WebSocketPair();
 		const [client, server] = Object.values(pair);
 		this.ctx.acceptWebSocket(server);
 		server.send(this.message(await this.getState()));
 		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	// The Worker checks the secret before it sends the request here.
+	private async receiveStats(request: Request): Promise<Response> {
+		const gzip = request.headers.get("Content-Encoding")?.toLowerCase() === "gzip";
+		const source =
+			gzip && request.body
+				? new Response(request.body.pipeThrough(new DecompressionStream("gzip")))
+				: request;
+		const body = await source.json<{ players?: IngestRow[] }>();
+		const rows = (body.players ?? [])
+			.filter((p) => /^[0-9a-f-]{36}$/i.test(p.uuid))
+			.slice(0, 50);
+		return Response.json({ missing: await this.ingestStats(rows) });
 	}
 
 	webSocketClose(ws: WebSocket): void {

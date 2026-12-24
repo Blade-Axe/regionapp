@@ -3,6 +3,11 @@ import { useEffect, useRef } from "react";
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
 const STEVE = "/skins/steve.png";
 
+// The browser gets a skin from Mojang, so a head costs no Worker request.
+// The Worker route is the second choice, for a browser that cannot reach Mojang.
+const mojangUrl = (skin: string) => `https://textures.minecraft.net/texture/${skin}`;
+const workerUrl = (skin: string) => `/api/skin/${skin}`;
+
 function loadSkin(src: string): Promise<HTMLImageElement | null> {
 	const cached = imageCache.get(src);
 	if (cached) return cached;
@@ -20,7 +25,7 @@ function loadSkin(src: string): Promise<HTMLImageElement | null> {
 	return pending;
 }
 
-function Head({ src, grey = false }: { src: string | null; grey?: boolean }) {
+function Head({ skin, grey = false }: { skin: string | null; grey?: boolean }) {
 	const ref = useRef<HTMLCanvasElement>(null);
 
 	useEffect(() => {
@@ -39,14 +44,17 @@ function Head({ src, grey = false }: { src: string | null; grey?: boolean }) {
 			});
 
 		ctx.clearRect(0, 0, 8, 8);
-		if (!src) {
+		if (!skin) {
 			void drawSteve();
 			return () => {
 				cancelled = true;
 			};
 		}
 
-		void loadSkin(src).then((image) => {
+		const load = async () =>
+			(await loadSkin(mojangUrl(skin))) ?? (await loadSkin(workerUrl(skin)));
+
+		void load().then((image) => {
 			if (cancelled) return;
 			if (!image) {
 				void drawSteve();
@@ -62,7 +70,7 @@ function Head({ src, grey = false }: { src: string | null; grey?: boolean }) {
 		return () => {
 			cancelled = true;
 		};
-	}, [src]);
+	}, [skin]);
 	return (
 		<canvas
 			ref={ref}

@@ -20,28 +20,6 @@
 	text-align: center;
 }
 
-.logo {
-	height: 6em;
-	padding: 1.5em;
-	will-change: filter;
-	transition: filter 300ms;
-}
-
-@keyframes logo-spin {
-	from {
-		transform: rotate(0deg);
-	}
-	to {
-		transform: rotate(360deg);
-	}
-}
-
-@media (prefers-reduced-motion: no-preference) {
-	a:nth-of-type(2) .logo {
-		animation: logo-spin infinite 20s linear;
-	}
-}
-
 .card {
 	padding: 2em;
 }
@@ -62,11 +40,6 @@
 	margin: 0 auto;
 	text-align: center;
 	padding: 0.75rem 1.5rem;
-}
-
-.nav-logo {
-	display: block;
-	height: 2.5rem;
 }
 
 .nav-links {
@@ -251,36 +224,19 @@
 	white-space: nowrap;
 }
 
-.lb-sort,
 .lb-name {
 	all: unset;
 	cursor: pointer;
 	font-weight: 600;
 	border: 1px solid transparent;
 }
-.lb-sort:hover{
-	border: 1px solid var(--accent);
-}
 .lb-name:focus-visible,
 .lb-name:hover{
 	border: 1px solid var(--accent);
 }
-.lb-sort.active {
-	color: var(--nav-link-active);
-}
 
-.lb-sort:focus-visible,
 .lb-name:focus-visible {
 	outline: 1px solid var(--nav-link-active);
-}
-
-.lb-detail details {
-	margin: 0.5rem 0;
-}
-
-.lb-inner {
-	width: 100%;
-	margin-top: 0.25rem;
 }
 .lb-actions {
 	display: flex;
@@ -290,21 +246,10 @@
 	margin: 1rem 0;
 }
 
-.lb-tool {
-	all: unset;
-	cursor: pointer;
-	color: var(--muted);
-}
-
 .lb-tools {
 	display: flex;
 	gap: 0.75rem;
 	margin-top: 0.25rem;
-}
-
-.lb-tool:hover,
-.lb-tool:focus-visible {
-	color: var(--accent);
 }
 
 .lb-picker {
@@ -912,22 +857,6 @@
 	height: 100%;
 }
 
-.panorama-face-0 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-0); transform: translateZ(-50vmax); }
-.panorama-face-1 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-1); transform: rotateY(-90deg) translateZ(-50vmax); }
-.panorama-face-2 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-2); transform: rotateY(180deg) translateZ(-50vmax); }
-.panorama-face-3 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-3); transform: rotateY(90deg) translateZ(-50vmax); }
-.panorama-face-4 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-4); transform: rotateX(-90deg) translateZ(-50vmax); }
-.panorama-face-5 { background-image: linear-gradient(var(--panorama-dim), var(--panorama-dim)), var(--pano-5); transform: rotateX(90deg) translateZ(-50vmax); }
-
-@media (prefers-reduced-motion: reduce) {
-	.panorama-cube {
-		animation: none;
-	}
-}
-.panorama.paused .panorama-cube {
-	animation-play-state: paused;
-}
-
 .panorama-toggle.panorama-toggle {
 	position: fixed;
 	right: 0.1rem;
@@ -1062,7 +991,7 @@
 	opacity: 0.5;
 	background: url("/glint/glint.png") repeat;
 	background-size: 64px 64px;
-	mask: var(--glint-mask) center / contain no-repeat;
+	mask: var(--glint-mask) no-repeat;
 	mix-blend-mode: screen;
 	animation: mc-glint 4s linear infinite;
 }
@@ -1100,10 +1029,8 @@ dialog::backdrop {
 .armour-trim {
 	position: absolute;
 	inset: 0;
-	background-size: 100% 100%;
-	background-blend-mode: multiply;
-	mask-size: 100% 100%;
-	image-rendering: pixelated;
+	width: 100%;
+	height: 100%;
 }
 .armour-enchant {
 	color: #aaaaaa;
