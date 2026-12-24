@@ -159,8 +159,8 @@ function Rank({
 						<>
 							<div>Above {player}:</div>
 							<div className="lb-player">
-								<Head src={entry.above.skin ? `/api/skin/${entry.above.skin}` : null} />
-								<Link to={`/user/${encodeURIComponent(entry.above.name)}`} className="lb-name">
+								<Link to={`/user/${encodeURIComponent(entry.above.name)}`} className="lb-name lb-link">
+									<Head src={entry.above.skin ? `/api/skin/${entry.above.skin}` : null} />
 									{entry.above.name} <Star uuid={entry.above.uuid} />
 								</Link>
 							</div>
