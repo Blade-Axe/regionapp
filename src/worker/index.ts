@@ -4,6 +4,17 @@ import { legacyToHtml, stripCodes } from "./motd";
 import { DEFAULT_COLUMNS, isKey } from "./metrics";
 import { normalizeId, parseSkins } from "./skins";
 import { parseArmour } from "./armour";
+import { headPicture } from "./head";
+import {
+	ABOUT,
+	NO_PLAYER,
+	homePreview,
+	playerPreview,
+	statsPreview,
+	withPreview,
+	type PlayerPreview,
+	type Preview,
+} from "./preview";
 
 export { McStatus } from "./mc-status";
 const app = new Hono<{ Bindings: Env }>();
@@ -217,6 +228,61 @@ app.get("/api/skin/:hash", async (c) => {
 	});
 });
 
+// The head of a skin as a larger picture, for the link previews.
+// The hash is the content, so the answer never changes.
+app.get("/api/head/:hash", async (c) => {
+	const hash = c.req.param("hash").toLowerCase();
+	if (!/^[0-9a-f]{16,80}$/.test(hash)) return c.text("Bad id", 400);
+
+	const cache = caches.default;
+	const key = new URL(`/api/head/${hash}`, c.req.url).toString();
+	const hit = await cache.match(key);
+	if (hit) return hit;
+
+	const upstream = await fetch(`https://textures.minecraft.net/texture/${hash}`, {
+		cf: { cacheTtl: 86400, cacheEverything: true },
+	});
+	const picture = upstream.ok
+		? await headPicture(new Uint8Array(await upstream.arrayBuffer())).catch(() => null)
+		: null;
+	if (!picture) return c.redirect("/skins/steve.png");
+
+	const res = new Response(picture, {
+		headers: {
+			"Content-Type": "image/png",
+			"Cache-Control": "public, max-age=31536000, immutable",
+		},
+	});
+	c.executionCtx.waitUntil(cache.put(key, res.clone()));
+	return res;
+});
+
+// The heads of all whitelisted players in one picture, for the preview of the stats page.
+// The key changes when a skin or the whitelist changes, so apps then load the new picture.
+app.get("/api/heads/:key", async (c) => {
+	const key = c.req.param("key");
+	if (!/^[0-9a-f]{16}$/.test(key)) return c.text("Bad id", 400);
+
+	const cache = caches.default;
+	const url = new URL(`/api/heads/${key}`, c.req.url).toString();
+	const hit = await cache.match(url);
+	if (hit) return hit;
+
+	// The object makes the picture. That needs more than the 10 ms CPU time of a Worker.
+	const grid = await c.env.MC_STATUS.getByName("main").getGrid();
+	if (!grid) return c.redirect("/logo.png");
+	// A picture for an old key, or with a skin that did not load, stays for 5 minutes only.
+	const final = grid.complete && grid.key === key;
+	const res = new Response(grid.png, {
+		headers: {
+			"Content-Type": "image/png",
+			"Cache-Control": final ? "public, max-age=31536000, immutable" : "public, max-age=300",
+		},
+	});
+	c.executionCtx.waitUntil(cache.put(url, res.clone()));
+	return res;
+});
+
 app.get("/api/about", (c) =>
 	cached(c, "/api/about", async () =>
 		c.env.MC_STATUS.getByName("main").getServerTotals(),
@@ -234,5 +300,70 @@ app.get("/api/names", (c) =>
 		c.env.MC_STATUS.getByName("main").getNames(),
 	),
 );
+
+// The pages below come here first (run_worker_first in wrangler.json), so that each one
+// gets its own link preview. A click on a link inside the site does not send a request here.
+async function page(c: Context<{ Bindings: Env }>, preview: Preview | null): Promise<Response> {
+	const html = await c.env.ASSETS.fetch(new URL("/", c.req.url));
+	return preview ? withPreview(html, preview, new URL(c.req.url).origin) : html;
+}
+
+app.get("/", async (c) => {
+	try {
+		// This address is only a key for the cache, like the one of the players below.
+		const res = await cached(
+			c,
+			"/api/preview-home",
+			async () => {
+				const { motd } = await c.env.MC_STATUS.getByName("main").getState();
+				return JSON.stringify({ motd });
+			},
+			300,
+		);
+		return page(c, homePreview((await res.json<{ motd: string }>()).motd));
+	} catch (error) {
+		console.error("Preview failed", error);
+		return page(c, null);
+	}
+});
+
+app.get("/about", (c) => page(c, ABOUT));
+
+app.get("/stats", async (c) => {
+	try {
+		const res = await cached(
+			c,
+			"/api/preview-stats",
+			async () => JSON.stringify({ grid: await c.env.MC_STATUS.getByName("main").getGridKey() }),
+			300,
+		);
+		return page(c, statsPreview((await res.json<{ grid: string | null }>()).grid));
+	} catch (error) {
+		console.error("Preview failed", error);
+		return page(c, statsPreview(null));
+	}
+});
+
+app.get("/user/:name", async (c) => {
+	const name = c.req.param("name").toLowerCase();
+	if (!/^[a-z0-9_.-]{1,32}$/.test(name)) return page(c, NO_PLAYER);
+	try {
+		// The name is only a key for the cache. There is no route with this address.
+		const res = await cached(
+			c,
+			`/api/preview/${name}`,
+			async () => c.env.MC_STATUS.getByName("main").getPreview(name),
+			300,
+		);
+		return page(c, res.ok ? playerPreview(await res.json<PlayerPreview>()) : NO_PLAYER);
+	} catch (error) {
+		// The page must open, also when the preview fails.
+		console.error("Preview failed", error);
+		return page(c, null);
+	}
+});
+
+// Other addresses below /user/ get the page without a change.
+app.get("/user/*", (c) => page(c, null));
 
 export default app;

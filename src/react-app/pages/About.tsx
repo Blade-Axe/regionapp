@@ -21,11 +21,11 @@ const ROWS: { key: string; label: string; km?: boolean }[] = [
 	{ key: "total:distance", label: "Distance travelled", km: true },
 ];
 
-// You fill these in. Put image files in public/about/ and set image to "/about/name.png".
+// You fill these in. Put image files in public/about/ and set image to "/about/name.webp".
 const SECTIONS: { title: string; text: string; image: string | null; caption: string }[] = [
-	{ title: "Philosophy", text: "Founded in April of 2023, The Region is a Forever World for friends, with the single goal being that at any point you can always come back and continue from where you left off. Building in a shared world where you know your builds and creations will last.", image: "/about/point_berry.png", caption: "22/04/23 - Point Berry" },
-	{ title: "World Capitol", text: "Now after over 3 years on the server the Fort Berry Empire has become the largest force on the server, with Fort Berry (previously Point Berry) holding the de-facto title of World Capitol. Block by block this immense settlement has been constructed, currently representing the highest of quality that other server members may look upon as inspiration!", image: "/about/fort_berry_new.png", caption: "11/12/26 - Fort Berry" },
-	{ title: "Point System", text: "A unique ''Feature'' on the server has been the writing of The Places Handbook, which in indepth detail outlines the steps one may go through to successfuly build a large full scale settlement, which as can be seen on the world map has led to not only the rapid establishment of lots of small bases, but also the expansion of the enderchest network. Fort Coral the second largest base on the server was originally a small two shack point!", image: "/about/fort_coral_new.png", caption: "11/12/26 - Fort Coral" },
+	{ title: "Philosophy", text: "Founded in April of 2023, The Region is a Forever World for friends, with the single goal being that at any point you can always come back and continue from where you left off. Building in a shared world where you know your builds and creations will last.", image: "/about/point_berry.webp", caption: "22/04/23 - Point Berry" },
+	{ title: "World Capital", text: "Now after over 3 years on the server the Fort Berry Empire has become the largest force on the server, with Fort Berry (previously Point Berry) holding the de-facto title of World Capital. Block by block this immense settlement has been constructed, currently representing the highest of quality that other server members may look upon as inspiration!", image: "/about/fort_berry_new.webp", caption: "11/12/26 - Fort Berry" },
+	{ title: "Point System", text: "A unique ''Feature'' on the server has been the writing of The Places Handbook, which in in-depth detail outlines the steps one may go through to successfully build a large full scale settlement, which as can be seen on the world map has led to not only the rapid establishment of lots of small bases, but also the expansion of the enderchest network. Fort Coral the second largest base on the server was originally a small two shack point!", image: "/about/fort_coral_new.webp", caption: "11/12/26 - Fort Coral" },
 ];
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -81,9 +81,47 @@ function nextBirthday(now: number) {
 	return { at, turns: year - 2023 };
 }
 
+// The three clocks. Only this part draws again each second, not the full page.
+function Clocks() {
+	const now = useNow();
+	const years = age(now);
+	const elapsed = parts(now - CREATED);
+	const birthday = nextBirthday(now);
+	const left = parts(birthday.at - now);
+	const today = new Date(now);
+	const isBirthday = today.getUTCMonth() === 3 && today.getUTCDate() === 20;
+
+	return (
+		<div className="about-grid">
+			<div className="mc-panel">
+				<div className="about-label">Server age</div>
+				<div className="about-big">
+					{years.years} years, {years.months} months, {years.days} days
+				</div>
+			</div>
+
+			<div className="mc-panel">
+				<div className="about-label">Time since creation</div>
+				<div className="about-big">
+					{elapsed.days.toLocaleString()} days and {pad(elapsed.hours)}:{pad(elapsed.minutes)}:
+					{pad(elapsed.seconds)}
+				</div>
+			</div>
+
+			<div className="mc-panel">
+				<div className="about-label">
+					{isBirthday ? "Happy birthday!" : `Birthday ${birthday.turns} in`}
+				</div>
+				<div className="about-big">
+					{left.days} days and {pad(left.hours)}:{pad(left.minutes)}:{pad(left.seconds)}
+				</div>
+			</div>
+		</div>
+	);
+}
+
 function About() {
 	useTitle("The Region - About");
-	const now = useNow();
 	const [data, setData] = useState<Totals | null>(null);
 	const [error, setError] = useState(false);
 
@@ -97,13 +135,6 @@ function About() {
 			.catch(() => setError(true));
 	}, []);
 
-	const years = age(now);
-	const elapsed = parts(now - CREATED);
-	const birthday = nextBirthday(now);
-	const left = parts(birthday.at - now);
-	const today = new Date(now);
-	const isBirthday = today.getUTCMonth() === 3 && today.getUTCDate() === 20;
-
 	const playTicks = data?.totals["custom:play_time"] ?? 0;
 
 	return (
@@ -113,31 +144,7 @@ function About() {
 				Est. Thursday April 20th 16:26:54 BST 2023
 			</p>
 
-			<div className="about-grid">
-				<div className="mc-panel">
-					<div className="about-label">Server age</div>
-					<div className="about-big">
-						{years.years} years, {years.months} months, {years.days} days
-					</div>
-				</div>
-
-				<div className="mc-panel">
-					<div className="about-label">Time since creation</div>
-					<div className="about-big">
-						{elapsed.days.toLocaleString()} days and {pad(elapsed.hours)}:{pad(elapsed.minutes)}:
-						{pad(elapsed.seconds)}
-					</div>
-				</div>
-
-				<div className="mc-panel">
-					<div className="about-label">
-						{isBirthday ? "Happy birthday!" : `Birthday ${birthday.turns} in`}
-					</div>
-					<div className="about-big">
-						{left.days} days and {pad(left.hours)}:{pad(left.minutes)}:{pad(left.seconds)}
-					</div>
-				</div>
-			</div>
+			<Clocks />
 
 			<div className="about-grid">
 				<div className="mc-panel">
@@ -204,7 +211,7 @@ function About() {
 						<div className="about-frame">
 							<div className="about-shot">
 								{section.image ? (
-									<img src={section.image} alt={section.caption} />
+									<img src={section.image} alt={section.caption} loading="lazy" decoding="async" />
 								) : (
 									<div className="about-empty">Image here</div>
 								)}

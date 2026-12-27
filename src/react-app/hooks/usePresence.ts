@@ -12,7 +12,7 @@ export type Presence = {
 
 type Message = {
 	online?: boolean;
-	version?: number;
+	dataVersion?: number; // "version" in the message is the game version
 	players?: { list?: { uuid: string; afk?: boolean; afkSince?: number }[] };
 	lastSeen?: Record<string, number>;
 	lastJoined?: Record<string, number>;
@@ -69,7 +69,7 @@ export function usePresence(): Presence {
 				const list = data.online ? (data.players?.list ?? []) : [];
 				setPresence({
 					ready: true,
-					version: data.version ?? 0,
+					version: data.dataVersion ?? 0,
 					online: new Set(list.map((p) => shortId(p.uuid))),
 					afk: new Map(
 						list.filter((p) => p.afk).map((p): [string, number] => [shortId(p.uuid), p.afkSince ?? 0]),

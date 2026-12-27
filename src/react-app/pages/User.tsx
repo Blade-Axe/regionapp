@@ -11,6 +11,7 @@ import OnlineDot from "../components/OnlineDot";
 import { presenceLines, shortId, usePresence } from "../hooks/usePresence";
 import ArmourView from "../components/ArmourView";
 import type { Armour } from "../../worker/armour";
+import { locatorColour } from "../../worker/locator";
 
 type Entry = {
 	value: number;
@@ -236,6 +237,7 @@ function User() {
 	const afk = presence.afk.has(id);
 	const lastJoined = presence.lastJoined[id] ?? profile.lastJoined;
 	const lastSeen = presence.lastSeen[id] ?? profile.lastSeen;
+	const colour = locatorColour(profile.uuid);
 	const statusLabel = !presence.ready ? "Status unknown" : online ? (afk ? "AFK" : "Online") : "Offline";
 
 	const categories = Object.keys(profile.stats).sort((a, b) => {
@@ -256,6 +258,8 @@ function User() {
 					<Star uuid={profile.uuid} />
 				</h1>
 			</div>
+			<div className="locator-bar" style={{ backgroundColor: colour }} />
+			<p className="lb-note">Locator bar colour: {colour.toUpperCase()}</p>
 			<p>
 				<Link to="/stats">Back to the leaderboard</Link>
 			</p>

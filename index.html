@@ -30,6 +30,15 @@
 		<link rel="icon" type="image/png" href="/logo.png" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>The Region</title>
+		<!-- The link preview. The Worker changes these values for each page (src/worker/preview.ts). The home page keeps this text when the server is offline. -->
+		<meta name="description" content="A Minecraft world for friends since April 2023. See who is online, the leaderboard, and the world map." />
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content="The Region" />
+		<meta property="og:description" content="A Minecraft world for friends since April 2023. See who is online, the leaderboard, and the world map." />
+		<meta property="og:image" content="https://region.obphi.com/logo.png" />
+		<meta name="twitter:card" content="summary" />
+		<!-- Discord uses this colour for the strip at the side. main.tsx removes the tag in a browser. -->
+		<meta name="theme-color" content="#286240" />
 		<link rel="stylesheet" href="/themes.css" />
 	</head>
 

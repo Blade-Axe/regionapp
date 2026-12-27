@@ -1,6 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { parseAdvancements, type Done } from "./advancements";
 import type { Armour } from "./armour";
+import type { PlayerPreview } from "./preview";
+import { fromHex, gridPicture, headPixels, toHex } from "./head";
 import {
 	describe,
 	flatten,
@@ -61,6 +63,16 @@ export type IngestRow = {
 	lastJoined?: number;
 	afk?: number;
 };
+
+// The picture with all heads. Stored as ONE value.
+type Grid = {
+	key: string;
+	complete: boolean; // false when a skin did not load
+	png: Uint8Array<ArrayBuffer>;
+	heads: Record<string, string>; // skin hash to the pixels of the head
+};
+// The free plan allows 50 downloads for each request. A next request loads the other skins.
+const MAX_SKIN_DOWNLOADS = 40;
 
 // The server is offline when the plugin sends nothing for this long.
 // Use at least 3 times the heartbeat of the plugin.
@@ -396,10 +408,11 @@ export class McStatus extends DurableObject<Env> {
 	}
 
 	// The text that goes to the pages. It holds the state and the two time lists.
+	// "version" is the game version. "dataVersion" is the version of the statistics.
 	private message(state: McState): string {
 		return JSON.stringify({
 			...state,
-			version: this.version,
+			dataVersion: this.version,
 			lastSeen: Object.fromEntries(this.lastSeen),
 			lastJoined: Object.fromEntries(this.lastJoined),
 		});
@@ -748,6 +761,82 @@ export class McStatus extends DurableObject<Env> {
 			advancements: { done: mine, rank: advRank, players: ranked.length },
 			armour:(await this.ctx.storage.get<Armour>(`armour:${me.uuid.replace(/-/g, "").toLowerCase()}`)) ?? null,
 		});
+	}
+
+	// The few values that a link preview shows.
+	getPreview(name: string): string | null {
+		const lower = name.toLowerCase();
+		const me = this.loadEveryone().find((p) => p.name.toLowerCase() === lower);
+		if (!me) return null;
+		const id = me.uuid.replace(/-/g, "").toLowerCase();
+		const preview: PlayerPreview = {
+			uuid: me.uuid,
+			name: me.name,
+			skin: this.skins.get(id) ?? null,
+			whitelisted: !this.unlisted.has(id),
+			place: this.loadStandings().find((s) => s.uuid === me.uuid)?.place ?? null,
+			hours: Math.floor((me.flat["custom:play_time"] ?? 0) / 72000),
+			deaths: me.flat["custom:deaths"] ?? 0,
+		};
+		return JSON.stringify(preview);
+	}
+
+	// The skins of the whitelisted players, in the order of their names.
+	private gridSkins(): (string | null)[] {
+		const short = (uuid: string) => uuid.replace(/-/g, "").toLowerCase();
+		return this.loadEveryone()
+			.filter((p) => !this.unlisted.has(short(p.uuid)))
+			.sort((a, b) => a.name.localeCompare(b.name))
+			.map((p) => this.skins.get(short(p.uuid)) ?? null);
+	}
+
+	// A short text that changes when the picture must change. Null when there are no players.
+	async getGridKey(): Promise<string | null> {
+		const skins = this.gridSkins();
+		if (skins.length === 0) return null;
+		// Change "1" when the design of the picture changes.
+		const text = new TextEncoder().encode(`1,${skins.join(",")}`);
+		return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", text))).slice(0, 16);
+	}
+
+	// Gives the stored picture. Makes a new one only when a skin or the whitelist changed.
+	async getGrid(): Promise<Omit<Grid, "heads"> | null> {
+		const skins = this.gridSkins();
+		const key = await this.getGridKey();
+		if (!key) return null;
+		const old = await this.ctx.storage.get<Grid>("grid");
+		if (old?.key === key && old.complete) return { key, complete: true, png: old.png };
+
+		// Only a new skin needs a download. The pixels of the other heads are stored.
+		const heads: Record<string, string> = {};
+		const missing: string[] = [];
+		for (const skin of new Set(skins)) {
+			if (!skin) continue;
+			const known = old?.heads[skin];
+			if (known) heads[skin] = known;
+			else missing.push(skin);
+		}
+		await Promise.all(
+			missing.slice(0, MAX_SKIN_DOWNLOADS).map(async (skin) => {
+				try {
+					const res = await fetch(`https://textures.minecraft.net/texture/${skin}`, {
+						signal: AbortSignal.timeout(5000),
+					});
+					const pixels = await headPixels(new Uint8Array(await res.arrayBuffer()));
+					if (pixels) heads[skin] = toHex(pixels);
+				} catch (error) {
+					console.warn("Skin did not load", skin, error);
+				}
+			}),
+		);
+
+		const complete = skins.every((skin) => !skin || heads[skin]);
+		const png = await gridPicture(skins.map((skin) => (skin && heads[skin] ? fromHex(heads[skin]) : null)));
+		// Without a new head or a new key, the stored value is already correct.
+		if (old?.key !== key || Object.keys(heads).length > Object.keys(old.heads).length) {
+			await this.ctx.storage.put<Grid>("grid", { key, complete, png, heads });
+		}
+		return { key, complete, png };
 	}
 
 	async getState(): Promise<McState> {

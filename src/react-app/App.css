@@ -325,6 +325,20 @@
 	white-space: normal;
 }
 
+/* On a phone, the three columns must fit in the width of the screen. */
+@media (max-width: 640px) {
+	.user-table td {
+		padding: 0.5rem 0.4rem;
+	}
+	.user-table .rank {
+		white-space: normal;
+	}
+	/* A long word goes to the next line only when it cannot fit. */
+	.user-table td:nth-child(2) {
+		overflow-wrap: anywhere;
+	}
+}
+
 .user-sort {
 	display: flex;
 	justify-content: center;
@@ -413,6 +427,13 @@
 	text-decoration: line-through;
 }
 
+/* The colour of the player on the locator bar of the game. */
+.locator-bar {
+	width: min(100%, 22rem);
+	height: 10px;
+	margin: 0.75rem auto;
+	border: 2px solid #000000;
+}
 .lb-note {
 	color: var(--muted);
 }
@@ -979,6 +1000,12 @@
 	display: grid;
 	gap: 0.5rem;
 	justify-content: center;
+}
+/* On a phone, the item type can go below the item name. */
+@media (max-width: 400px) {
+	.armour-list .lb-player {
+		flex-wrap: wrap;
+	}
 }
 .mc-glint {
 	position: relative;
