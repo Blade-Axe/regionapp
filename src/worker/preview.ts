@@ -27,6 +27,18 @@ export const ABOUT: Preview = {
 	text: "The history of the server, its age, and the totals of all players.",
 };
 
+export const RECORDS: Preview = {
+	tab: "The Region - Records",
+	title: "Records | The Region",
+	text: "The best player for each statistic on the server.",
+};
+
+export const COMPARE: Preview = {
+	tab: "The Region - Compare players",
+	title: "Compare players | The Region",
+	text: "Put two players side by side and see who leads in each statistic.",
+};
+
 const STATS: Preview = {
 	tab: "The Region - Stats",
 	title: "Leaderboard | The Region",

@@ -4,12 +4,13 @@ type Loaded<T> = { url: string; version: number; data: T | null };
 
 // Loads JSON that has a "version". When the live status shows a newer version,
 // it loads the data again. The old data stays on the page until the new data is there.
-// "data" is null when the server answers 404.
-export function useLiveJson<T extends { version: number }>(url: string, liveVersion: number) {
+// "data" is null when the server answers 404. Without a URL, it loads nothing.
+export function useLiveJson<T extends { version: number }>(url: string | null, liveVersion: number) {
 	const [loaded, setLoaded] = useState<Loaded<T> | null>(null);
 	const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
 	useEffect(() => {
+		if (!url) return;
 		let stale = false;
 		load<T>(url)
 			.then((data) => {
@@ -25,10 +26,10 @@ export function useLiveJson<T extends { version: number }>(url: string, liveVers
 		};
 	}, [url]);
 
-	const version = loaded?.url === url ? loaded.version : null;
+	const version = url && loaded?.url === url ? loaded.version : null;
 
 	useEffect(() => {
-		if (version === null || liveVersion <= version) return;
+		if (!url || version === null || liveVersion <= version) return;
 		let stale = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -59,7 +60,7 @@ export function useLiveJson<T extends { version: number }>(url: string, liveVers
 		};
 	}, [url, version, liveVersion]);
 
-	return { data: loaded?.data, failed: failedUrl === url };
+	return { data: loaded?.data, failed: url !== null && failedUrl === url };
 }
 
 async function load<T>(url: string): Promise<T | null> {

@@ -2,6 +2,21 @@ import { DurableObject } from "cloudflare:workers";
 import { parseAdvancements, type Done } from "./advancements";
 import type { Armour } from "./armour";
 import type { PlayerPreview } from "./preview";
+import {
+	FEED_SIZE,
+	activeTime,
+	dayOf,
+	historyRow,
+	newLog,
+	passedMilestones,
+	updateLog,
+	updateVisits,
+	type ActivityAnswer,
+	type FeedEvent,
+	type HistoryAnswer,
+	type RecordsAnswer,
+	type ServerLog,
+} from "./history";
 import { fromHex, gridPicture, headPixels, toHex } from "./head";
 import {
 	describe,
@@ -78,6 +93,17 @@ const MAX_SKIN_DOWNLOADS = 40;
 // Use at least 3 times the heartbeat of the plugin.
 const OFFLINE_AFTER_MS = 240_000;
 
+// The list of the most active players counts this many days. Today is one of them.
+const WEEK_DAYS = 7;
+// The history of a player page goes back one year.
+const HISTORY_ROWS = 366;
+// Advancements of a player without old data go to the feed only when the player is this new.
+const NEW_PLAYER_MS = 86_400_000;
+
+const shortId = (uuid: string) => uuid.replace(/-/g, "").toLowerCase();
+
+type Player = { uuid: string; name: string; flat: Flat; updated: number };
+
 export class McStatus extends DurableObject<Env> {
 	// These two lists live in memory. Each one is also stored as ONE value.
 	// A cold start reads 2 rows. The old code read one row for every statistic name.
@@ -92,7 +118,7 @@ export class McStatus extends DurableObject<Env> {
 	// When each player last logged in
 	private lastJoined = new Map<string, number>();
 		// A copy of every player row. It is cleared when a row changes.
-	private everyone: Map<string, { uuid: string; name: string; flat: Flat }> | null = null;
+	private everyone: Map<string, Player> | null = null;
 	private state: McState = EMPTY;
 	// The ranking of all players. It is cleared when a row changes.
 	private standings: Standing[] | null = null;
@@ -102,6 +128,12 @@ export class McStatus extends DurableObject<Env> {
 	private version = 0;
 	// The finished advancements of each player. It is cleared when a row changes.
 	private advAll: Map<string, Done> | null = null;
+	// The online time and the most players. Stored as ONE value.
+	private log: ServerLog = newLog(false, 0);
+	// The newest events. Stored as ONE value. It loads only when something needs it.
+	private feed: FeedEvent[] | null = null;
+	// The active time of each player at the start of the week. It is cleared when the history changes.
+	private weekStart: { day: number; active: Map<string, number> } | null = null;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -123,8 +155,19 @@ export class McStatus extends DurableObject<Env> {
 			)
 		`);
 
+		// One row for each day that a player played: the totals at the end of that day.
+		// The order of the key lets each question read only the rows of one player.
+		ctx.storage.sql.exec(`
+			CREATE TABLE IF NOT EXISTS history (
+				uuid TEXT NOT NULL,
+				day INTEGER NOT NULL,
+				data TEXT NOT NULL,
+				PRIMARY KEY (uuid, day)
+			) WITHOUT ROWID
+		`);
+
 		ctx.blockConcurrencyWhile(async () => {
-			const [catalog, skins, unlisted, lastDays, state, firstJoined, lastSeen, lastJoined, version] = await Promise.all([
+			const [catalog, skins, unlisted, lastDays, state, firstJoined, lastSeen, lastJoined, version, log] = await Promise.all([
 				ctx.storage.get<string[]>("catalog"),
 				ctx.storage.get<Record<string, string>>("skins"),
 				ctx.storage.get<string[]>("unlisted"),
@@ -134,6 +177,7 @@ export class McStatus extends DurableObject<Env> {
 				ctx.storage.get<Record<string, number>>("lastSeen"),
 				ctx.storage.get<Record<string, number>>("lastJoined"),
 				ctx.storage.get<number>("version"),
+				ctx.storage.get<ServerLog>("log"),
 			]);
 			this.version = version ?? 0;
 			this.state = state ?? EMPTY;
@@ -144,6 +188,15 @@ export class McStatus extends DurableObject<Env> {
 			this.lastSeen = new Map(Object.entries(lastSeen ?? {}));
 			this.lastJoined = new Map(Object.entries(lastJoined ?? {}));
 			this.lastDays = lastDays ?? 0;
+			if (log) {
+				this.log = log;
+			} else {
+				// The first start with this code. The history begins now.
+				const now = Date.now();
+				this.log = newLog(this.state.online, now);
+				updateLog(this.log, this.state.online, this.state.players.online, now);
+				await ctx.storage.put("log", this.log);
+			}
 		});
 	}
 
@@ -156,6 +209,8 @@ export class McStatus extends DurableObject<Env> {
 		let firstChanged = false;
 		let lastChanged = false;
 		let lastJoinedChanged = false;
+		const events: FeedEvent[] = [];
+		const now = Date.now();
 
 		this.ctx.storage.transactionSync(() => {
 			const statRows = rows.filter((r) => r.stats !== undefined || r.name !== undefined);
@@ -164,8 +219,8 @@ export class McStatus extends DurableObject<Env> {
 				const placeholders = uuids.map(() => "?").join(",");
 				const existing = new Map(
 					sql
-						.exec<{ uuid: string; name: string; flat: string }>(
-							`SELECT uuid, name, flat FROM player_flat WHERE uuid IN (${placeholders})`,
+						.exec<{ uuid: string; name: string; flat: string; updated: number }>(
+							`SELECT uuid, name, flat, updated FROM player_flat WHERE uuid IN (${placeholders})`,
 							...uuids,
 						)
 						.toArray()
@@ -199,6 +254,19 @@ export class McStatus extends DurableObject<Env> {
 
 					if (old && old.name === name && old.flat === json) continue;
 
+					const person = { at: now, uuid: shortId(row.uuid), name };
+					if (old) {
+						const before = JSON.parse(old.flat) as Flat;
+						// The first change of a new day. The old values are the last ones of their day.
+						if (dayOf(old.updated) < dayOf(now)) this.saveDay(row.uuid, dayOf(old.updated), before);
+						for (const milestone of passedMilestones(before, flat)) {
+							events.push({ ...person, type: "milestone", ...milestone });
+						}
+					} else if (now - (Number(row.first) || 0) < NEW_PLAYER_MS) {
+						events.push({ ...person, type: "new" });
+						this.weekStart = null;
+					}
+
 					sql.exec(
 						`INSERT INTO player_flat (uuid, name, flat, updated)
 						 VALUES (?, ?, ?, ?)
@@ -209,12 +277,12 @@ export class McStatus extends DurableObject<Env> {
 						row.uuid,
 						name,
 						json,
-						Date.now(),
+						now,
 					);
 					rowChanged = true;
 
 					if (this.everyone) {
-						this.everyone.set(row.uuid, { uuid: row.uuid, name, flat });
+						this.everyone.set(row.uuid, { uuid: row.uuid, name, flat, updated: now });
 					}
 					this.standings = null;
 
@@ -250,14 +318,28 @@ export class McStatus extends DurableObject<Env> {
 				for (const row of advRows) {
 					const done = parseAdvancements(row.advancements!);
 					const json = JSON.stringify(done);
-					if (existing.get(row.uuid) === json) continue;
+					const old = existing.get(row.uuid);
+					if (old === json) continue;
+
+					// Without old data, only the advancements of a new player are news.
+					const isNew = now - (Number(row.first) || 0) < NEW_PLAYER_MS;
+					if (old !== undefined || isNew) {
+						const before = JSON.parse(old ?? "{}") as Done;
+						const name = this.nameOf(row.uuid, row.name);
+						for (const [id, time] of Object.entries(done)) {
+							if (id in before) continue;
+							// The time of the game can be missing or wrong.
+							const at = time > 0 && time < now ? time : now;
+							events.push({ type: "advancement", at, uuid: shortId(row.uuid), name, id });
+						}
+					}
 
 					sql.exec(
 						`INSERT INTO player_adv (uuid, done, updated) VALUES (?, ?, ?)
 						ON CONFLICT(uuid) DO UPDATE SET done = excluded.done, updated = excluded.updated`,
 						row.uuid,
 						json,
-						Date.now(),
+						now,
 					);
 					rowChanged = true;
 					if (this.advAll) {
@@ -327,11 +409,54 @@ export class McStatus extends DurableObject<Env> {
 		}
 		const changed = rowChanged || puts.length > 0;
 		if (changed) puts.push(this.newVersion());
+		if (events.length > 0) puts.push(this.addEvents(events));
 		if (puts.length > 0) await Promise.all(puts);
 		// The message has the new version. The open pages then load the new statistics.
 		if (changed) this.broadcast(this.state);
 
 		return this.missingSkins(rows.map((r) => r.uuid));
+	}
+
+	private nameOf(uuid: string, name?: string): string {
+		const row = name ? null : this.ctx.storage.sql
+			.exec<{ name: string }>("SELECT name FROM player_flat WHERE uuid = ?", uuid)
+			.toArray()[0];
+		return String(name ?? row?.name ?? uuid.slice(0, 8)).slice(0, 32);
+	}
+
+	// Writes one row to the history. This happens one time for each player and day.
+	private saveDay(uuid: string, day: number, flat: Flat): void {
+		const sql = this.ctx.storage.sql;
+		const adv = sql
+			.exec<{ done: string }>("SELECT done FROM player_adv WHERE uuid = ?", uuid)
+			.toArray()[0];
+		const count = Object.keys(JSON.parse(adv?.done ?? "{}") as Done).length;
+		sql.exec(
+			"INSERT OR REPLACE INTO history (uuid, day, data) VALUES (?, ?, ?)",
+			uuid,
+			day,
+			JSON.stringify(historyRow(flat, count)),
+		);
+		this.weekStart = null;
+	}
+
+	private async loadFeed(): Promise<FeedEvent[]> {
+		this.feed ??= (await this.ctx.storage.get<FeedEvent[]>("feed")) ?? [];
+		return this.feed;
+	}
+
+	// The new version tells the open pages to load the activity again.
+	private async saveLog(): Promise<void> {
+		this.log.version = Math.max(Date.now(), this.log.version + 1);
+		await this.ctx.storage.put("log", this.log);
+	}
+
+	private async addEvents(events: FeedEvent[]): Promise<void> {
+		// An advancement can be some minutes old, so the list needs a sort.
+		this.feed = [...(await this.loadFeed()), ...events]
+			.sort((a, b) => a.at - b.at)
+			.slice(-FEED_SIZE);
+		await Promise.all([this.ctx.storage.put("feed", this.feed), this.saveLog()]);
 	}
 
 	private newVersion(): Promise<void> {
@@ -374,12 +499,10 @@ export class McStatus extends DurableObject<Env> {
 		if (Object.keys(changed).length > 0) await this.ctx.storage.put(changed);
 	}
 
-	// Sets last joined and last seen from the change of the live player list.
-	// The lists in memory change at once. The stored values follow.
-	private trackPresence(before: McState, after: McState): Promise<unknown> {
-		const now = Date.now();
-		const idsOf = (s: McState) =>
-			new Set(s.players.list.map((p) => p.uuid.replace(/-/g, "").toLowerCase()));
+	// Sets last joined, last seen, the visits in the feed, and the log of the server
+	// from the change of the live state. The lists in memory change at once. The stored values follow.
+	private async trackPresence(before: McState, after: McState, now: number): Promise<void> {
+		const idsOf = (s: McState) => new Set(s.players.list.map((p) => shortId(p.uuid)));
 		const was = idsOf(before);
 		const is = idsOf(after);
 
@@ -404,7 +527,24 @@ export class McStatus extends DurableObject<Env> {
 		const puts: Promise<void>[] = [];
 		if (joined) puts.push(this.ctx.storage.put("lastJoined", Object.fromEntries(this.lastJoined)));
 		if (left) puts.push(this.ctx.storage.put("lastSeen", Object.fromEntries(this.lastSeen)));
-		return Promise.all(puts);
+
+		// The old players count too: they can be online since the day before.
+		const most = Math.max(before.players.online, after.players.online);
+		let logChanged = updateLog(this.log, after.online, most, now);
+		const arrived = after.players.list
+			.map((p) => ({ uuid: shortId(p.uuid), name: p.name }))
+			.filter((p) => !was.has(p.uuid));
+		const gone = [...was].filter((id) => !is.has(id));
+		if (arrived.length > 0 || gone.length > 0) {
+			const feed = await this.loadFeed();
+			if (updateVisits(feed, arrived, gone, now, before.online)) {
+				this.feed = feed.slice(-FEED_SIZE);
+				puts.push(this.ctx.storage.put("feed", this.feed));
+				logChanged = true;
+			}
+		}
+		if (logChanged) puts.push(this.saveLog());
+		await Promise.all(puts);
 	}
 
 	// The text that goes to the pages. It holds the state and the two time lists.
@@ -413,6 +553,7 @@ export class McStatus extends DurableObject<Env> {
 		return JSON.stringify({
 			...state,
 			dataVersion: this.version,
+			activityVersion: this.log.version,
 			lastSeen: Object.fromEntries(this.lastSeen),
 			lastJoined: Object.fromEntries(this.lastJoined),
 		});
@@ -503,13 +644,13 @@ export class McStatus extends DurableObject<Env> {
 		if (!this.everyone) {
 			this.everyone = new Map(
 				this.ctx.storage.sql
-					.exec<{ uuid: string; name: string; flat: string }>(
-						"SELECT uuid, name, flat FROM player_flat",
+					.exec<{ uuid: string; name: string; flat: string; updated: number }>(
+						"SELECT uuid, name, flat, updated FROM player_flat",
 					)
 					.toArray()
 					.map((r) => [
 						r.uuid,
-						{ uuid: r.uuid, name: r.name, flat: JSON.parse(r.flat) as Flat },
+						{ uuid: r.uuid, name: r.name, flat: JSON.parse(r.flat) as Flat, updated: r.updated },
 					]),
 			);
 		}
@@ -682,13 +823,147 @@ export class McStatus extends DurableObject<Env> {
 		});
 	}
 
-	// The names of the whitelisted players, for the compare list.
+	// The whitelisted players in the order of their names.
+	private listed(): (Player & { skin: string | null })[] {
+		return this.loadEveryone()
+			.filter((p) => !this.unlisted.has(shortId(p.uuid)))
+			.sort((a, b) => a.name.localeCompare(b.name))
+			.map((p) => ({ ...p, skin: this.skins.get(shortId(p.uuid)) ?? null }));
+	}
+
+	// The names and the skins of the whitelisted players, for the search and the compare lists.
 	getNames(): string {
-		const names = this.loadEveryone()
-			.filter((p) => !this.unlisted.has(p.uuid.replace(/-/g, "").toLowerCase()))
-			.map((p) => p.name)
-			.sort((a, b) => a.localeCompare(b));
-		return JSON.stringify({ names });
+		const players = this.listed();
+		return JSON.stringify({
+			names: players.map((p) => p.name),
+			skins: players.map((p) => p.skin),
+		});
+	}
+
+	// For each statistic: the highest value and the whitelisted players who have it.
+	getRecords(): string {
+		const players = this.listed();
+		const adv = this.loadAdv();
+		const best: RecordsAnswer["best"] = {};
+		players.forEach((player, index) => {
+			const values: Flat = {
+				...player.flat,
+				"total:advancements": Object.keys(adv.get(player.uuid) ?? {}).length,
+			};
+			// A high AFK time is not a record. In the leaderboard, the lowest AFK time is the best.
+			delete values["total:afk_time"];
+			for (const [key, value] of Object.entries(values)) {
+				if (value <= 0) continue;
+				const record = best[key];
+				if (!record || value > record[0]) best[key] = [value, index];
+				else if (value === record[0]) record.push(index);
+			}
+		});
+		const answer: RecordsAnswer = {
+			version: this.version,
+			players: players.map(({ uuid, name, skin }) => ({ uuid, name, skin })),
+			best,
+		};
+		return JSON.stringify(answer);
+	}
+
+	// The active time of each player before the first day of the week.
+	// It reads one row for each player who played in the week.
+	private loadWeekStart(day: number): Map<string, number> {
+		if (this.weekStart?.day === day) return this.weekStart.active;
+		const sql = this.ctx.storage.sql;
+		const active = new Map<string, number>();
+		for (const player of this.loadEveryone()) {
+			// This player did not play in the week.
+			if (dayOf(player.updated) < day) continue;
+			const row =
+				sql
+					.exec<{ data: string }>(
+						"SELECT data FROM history WHERE uuid = ? AND day < ? ORDER BY day DESC LIMIT 1",
+						player.uuid,
+						day,
+					)
+					.toArray()[0] ??
+				// The history of this player starts in the week. A new player starts at zero.
+				(dayOf(this.firstJoined.get(shortId(player.uuid)) ?? 0) >= day
+					? { data: "[0,0]" }
+					: sql
+							.exec<{ data: string }>(
+								"SELECT data FROM history WHERE uuid = ? ORDER BY day LIMIT 1",
+								player.uuid,
+							)
+							.toArray()[0]);
+			// Without a row, the first day with a history is today. The start value is not known.
+			if (row) active.set(player.uuid, (JSON.parse(row.data) as number[])[1]);
+		}
+		this.weekStart = { day, active };
+		return active;
+	}
+
+	// The feed, the most active players of the week, and the online time of the server.
+	async getActivity(): Promise<string> {
+		const feed = await this.loadFeed();
+		const players = this.listed();
+		const people = new Map(players.map((p) => [shortId(p.uuid), p]));
+		const start = this.loadWeekStart(dayOf(Date.now()) - WEEK_DAYS + 1);
+		const { version, ...server } = this.log;
+		const answer: ActivityAnswer = {
+			version,
+			feed: feed
+				.filter((e) => !this.unlisted.has(e.uuid))
+				.reverse()
+				.map((e) => ({
+					...e,
+					name: people.get(e.uuid)?.name ?? e.name,
+					skin: this.skins.get(e.uuid) ?? null,
+				})),
+			week: players
+				.map(({ uuid, name, skin, flat }) => {
+					const now = activeTime(flat);
+					return { uuid, name, skin, active: now - (start.get(uuid) ?? now) };
+				})
+				.filter((p) => p.active > 0)
+				.sort((a, b) => b.active - a.active),
+			server,
+		};
+		return JSON.stringify(answer);
+	}
+
+	// The daily totals of one player. The answer does not have the values of today.
+	getHistory(name: string): string | null {
+		const lower = name.toLowerCase();
+		const me = this.loadEveryone().find((p) => p.name.toLowerCase() === lower);
+		if (!me) return null;
+		const rows = this.ctx.storage.sql
+			.exec<{ day: number; data: string }>(
+				"SELECT day, data FROM history WHERE uuid = ? ORDER BY day DESC LIMIT ?",
+				me.uuid,
+				HISTORY_ROWS,
+			)
+			.toArray()
+			.reverse()
+			.map((r): [number, number[]] => [r.day, JSON.parse(r.data) as number[]]);
+		const answer: HistoryAnswer = { since: this.log.since, rows };
+		return JSON.stringify(answer);
+	}
+
+	// Local development only. The build removes the content of this method.
+	async devFill(data: { history: [string, number, number[]][]; feed: FeedEvent[]; log: ServerLog }): Promise<void> {
+		if (import.meta.env.DEV) {
+			if (await this.ctx.storage.get("filled")) return;
+			for (const [uuid, day, values] of data.history) {
+				this.ctx.storage.sql.exec(
+					"INSERT OR REPLACE INTO history (uuid, day, data) VALUES (?, ?, ?)",
+					uuid,
+					day,
+					JSON.stringify(values),
+				);
+			}
+			this.feed = data.feed;
+			this.log = data.log;
+			this.weekStart = null;
+			await this.ctx.storage.put({ filled: true, feed: this.feed, log: this.log });
+		}
 	}
 
 	// All statistics of one player, each with its rank among all players.
@@ -843,7 +1118,8 @@ export class McStatus extends DurableObject<Env> {
 		return this.state;
 	}
 
-	async setState(incoming: McState): Promise<void> {
+	// "at" is the time of the change. It is earlier than now when the plugin stopped without a message.
+	async setState(incoming: McState, at = Date.now()): Promise<void> {
 		const next: McState = {
 			...incoming,
 			players: {
@@ -860,9 +1136,12 @@ export class McStatus extends DurableObject<Env> {
 		}
 
 		if (JSON.stringify(this.state) !== JSON.stringify(next)) {
-			const puts = this.trackPresence(this.state, next);
+			const before = this.state;
 			this.state = next;
-			await Promise.all([this.ctx.storage.put("state", next), puts]);
+			await Promise.all([
+				this.ctx.storage.put("state", next),
+				this.trackPresence(before, next, at),
+			]);
 			this.broadcast(next);
 		}
 		if (next.online) {
@@ -873,7 +1152,8 @@ export class McStatus extends DurableObject<Env> {
 	}
 
 	async alarm(): Promise<void> {
-		await this.setState(EMPTY);
+		// The last message of the plugin came this long ago.
+		await this.setState(EMPTY, Date.now() - OFFLINE_AFTER_MS);
 	}
 
 	// Two requests come here: the stats push of the plugin (POST) and the live WebSocket (GET).

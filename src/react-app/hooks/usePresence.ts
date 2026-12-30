@@ -4,6 +4,7 @@ import { openLive } from "./liveSocket";
 export type Presence = {
 	ready: boolean;
 	version: number; // of the statistics
+	activityVersion: number; // of the feed and the online time of the server
 	online: Set<string>;
 	afk: Map<string, number>;
 	lastSeen: Record<string, number>;
@@ -12,13 +13,14 @@ export type Presence = {
 
 type Message = {
 	online?: boolean;
+	activityVersion?: number;
 	dataVersion?: number; // "version" in the message is the game version
 	players?: { list?: { uuid: string; afk?: boolean; afkSince?: number }[] };
 	lastSeen?: Record<string, number>;
 	lastJoined?: Record<string, number>;
 };
 
-const NONE: Presence = { ready: false, version: 0, online: new Set(), afk: new Map(), lastSeen: {}, lastJoined: {} };
+const NONE: Presence = { ready: false, version: 0, activityVersion: 0, online: new Set(), afk: new Map(), lastSeen: {}, lastJoined: {} };
 
 // The Worker sends ids without dashes. The leaderboard sends ids with dashes.
 export const shortId = (uuid: string) => uuid.replace(/-/g, "").toLowerCase();
@@ -70,6 +72,7 @@ export function usePresence(): Presence {
 				setPresence({
 					ready: true,
 					version: data.dataVersion ?? 0,
+					activityVersion: data.activityVersion ?? 0,
 					online: new Set(list.map((p) => shortId(p.uuid))),
 					afk: new Map(
 						list.filter((p) => p.afk).map((p): [string, number] => [shortId(p.uuid), p.afkSince ?? 0]),

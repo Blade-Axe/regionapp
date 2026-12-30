@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTitle } from "../hooks/useTitle";
+import { useNow } from "../hooks/useNow";
 import { Link } from "react-router";
 import ServerAdvancements from "../components/ServerAdvancements";
 
@@ -29,15 +30,6 @@ const SECTIONS: { title: string; text: string; image: string | null; caption: st
 ];
 
 const pad = (n: number) => String(n).padStart(2, "0");
-
-function useNow() {
-	const [now, setNow] = useState(() => Date.now());
-	useEffect(() => {
-		const timer = setInterval(() => setNow(Date.now()), 1000);
-		return () => clearInterval(timer);
-	}, []);
-	return now;
-}
 
 function parts(ms: number) {
 	const total = Math.max(0, Math.floor(ms / 1000));
@@ -83,7 +75,7 @@ function nextBirthday(now: number) {
 
 // The three clocks. Only this part draws again each second, not the full page.
 function Clocks() {
-	const now = useNow();
+	const now = useNow(1000);
 	const years = age(now);
 	const elapsed = parts(now - CREATED);
 	const birthday = nextBirthday(now);

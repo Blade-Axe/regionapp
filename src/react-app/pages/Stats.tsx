@@ -6,7 +6,8 @@ import Star from "../components/Star";
 import { useTitle } from "../hooks/useTitle";
 import { useLiveJson } from "../hooks/useLiveJson";
 import OnlineDot from "../components/OnlineDot";
-import { searchMetrics, type Kind, type Meta } from "../../worker/metrics";
+import { formatMetric } from "../format";
+import { searchMetrics, type Meta } from "../../worker/metrics";
 import { presenceLines, shortId, usePresence } from "../hooks/usePresence";
 
 type Row = {
@@ -32,23 +33,6 @@ function parseColumns(raw: string | null): string[] | null {
 		.filter((k) => KEY_PATTERN.test(k))
 		.slice(0, MAX_COLUMNS);
 	return keys.length > 0 ? keys : null;
-}
-
-const formatTicks = (ticks: number) => {
-	const minutes = Math.floor(ticks / 20 / 60);
-	return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-};
-
-function formatMetric(kind: Kind, value: number, possible = 0) {
-	if (kind === "time") return formatTicks(value);
-	if (kind === "distance") return `${(value / 100000).toFixed(2)} km`;
-	if (kind === "tenths") return (value / 10).toFixed(1);
-	if (kind === "date") return value > 0 ? new Date(value).toLocaleString() : "-";
-		if (kind === "score") {
-		const percent = possible ? Math.round((value / possible) * 100) : 0;
-		return `${value} of ${possible} (${percent}%)`;
-	}
-	return value.toLocaleString();
 }
 
 // Columns where the lowest value is the best. The first click sorts from low to high.
@@ -277,6 +261,9 @@ function Stats() {
 	return (
 		<>
 			<h1 className="lb-title">Statistics</h1>
+			<p>
+				<Link to="/records">Records</Link> | <Link to="/compare">Compare two players</Link>
+			</p>
 
 			<div className="lb-actions">
 				<McPixelButton

@@ -71,17 +71,20 @@ export function loadDefs(): Promise<AdvDefs> {
 	return defsCache;
 }
 
-let namesCache: Promise<string[]> | null = null;
+export type Person = { name: string; skin: string | null };
+
+// The whitelisted players, for the search and the compare lists.
+let namesCache: Promise<Person[]> | null = null;
 let namesLoadedAt = 0;
-export function loadNames(): Promise<string[]> {
+export function loadPeople(): Promise<Person[]> {
 	if (!namesCache || Date.now() - namesLoadedAt > 60_000) {
 		namesLoadedAt = Date.now();
 		namesCache = fetch("/api/names")
 			.then((res) => {
 				if (!res.ok) throw new Error("Bad response");
-				return res.json() as Promise<{ names: string[] }>;
+				return res.json() as Promise<{ names: string[]; skins?: (string | null)[] }>;
 			})
-			.then((data) => data.names)
+			.then((data) => data.names.map((name, i) => ({ name, skin: data.skins?.[i] ?? null })))
 			.catch(() => {
 				namesLoadedAt = 0;
 				return [];
@@ -89,6 +92,8 @@ export function loadNames(): Promise<string[]> {
 	}
 	return namesCache;
 }
+
+export const loadNames = () => loadPeople().then((people) => people.map((p) => p.name));
 
 export function preloadAdvancements(): void {
 	void loadDefs().catch(() => {});

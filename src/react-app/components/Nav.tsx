@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router";
 import { useTheme, type Theme } from "../hooks/useTheme";
+import PlayerSearch from "./PlayerSearch";
 
 function Nav() {
 	const [open, setOpen] = useState(false);
 	const [themeOpen, setThemeOpen] = useState(false);
+	const [searchOpen, setSearchOpen] = useState(false);
 	const themeMenuRef = useRef<HTMLDivElement>(null);
 
 	const close = () => setOpen(false);
@@ -12,7 +14,7 @@ function Nav() {
 	const current = themes.find((t) => t.id === theme)!;
 
 	useEffect(() => {
-		const query = window.matchMedia("(max-width: 640px)");
+		const query = window.matchMedia("(max-width: 880px)");
 		const onChange = (e: MediaQueryListEvent) => {
 			if (!e.matches) setOpen(false);
 		};
@@ -72,6 +74,7 @@ function Nav() {
                 </nav>
 
                 <div className="nav-controls">
+					<PlayerSearch open={searchOpen} setOpen={setSearchOpen} />
 					<div className="theme-dropdown" ref={themeMenuRef}>
 						<button
 							type="button"

@@ -8,13 +8,15 @@ import sharp from "sharp";
 const SOURCE = "node_modules/@imumd/mcicons";
 const OUT = "src/react-app/icons";
 
-// The icons of Nav.tsx and useTheme.ts. Every page shows them.
+// The icons of Nav.tsx, PlayerSearch.tsx, and useTheme.ts. Every page shows them.
 const UI = [
 	"sweet-berries",
 	"oak-door",
 	"paper",
 	"writable-book",
 	"buried-treasure-map",
+	"spyglass",
+	"totem-of-undying",
 	"black-dye",
 	"white-dye",
 	"green-dye",

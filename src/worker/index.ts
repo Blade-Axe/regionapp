@@ -7,7 +7,9 @@ import { parseArmour } from "./armour";
 import { headPicture } from "./head";
 import {
 	ABOUT,
+	COMPARE,
 	NO_PLAYER,
+	RECORDS,
 	homePreview,
 	playerPreview,
 	statsPreview,
@@ -301,6 +303,29 @@ app.get("/api/names", (c) =>
 	),
 );
 
+// The best player for each statistic.
+app.get("/api/records", (c) =>
+	cached(c, "/api/records", async () => c.env.MC_STATUS.getByName("main").getRecords()),
+);
+
+// The feed, the most active players, and the online time of the server, in one answer for the home page.
+// Here "v" is the "activityVersion" of the live message.
+app.get("/api/activity", (c) =>
+	cached(c, "/api/activity", async () => c.env.MC_STATUS.getByName("main").getActivity()),
+);
+
+// The daily totals of one player. A new row comes one time each day, so 10 minutes is short enough.
+app.get("/api/history/:name", (c) => {
+	const name = c.req.param("name").toLowerCase();
+	if (!/^[a-z0-9_.-]{1,32}$/.test(name)) return c.json({ error: "Bad name" }, 400);
+	return cached(
+		c,
+		`/api/history/${name}`,
+		async () => c.env.MC_STATUS.getByName("main").getHistory(name),
+		600,
+	);
+});
+
 // The pages below come here first (run_worker_first in wrangler.json), so that each one
 // gets its own link preview. A click on a link inside the site does not send a request here.
 async function page(c: Context<{ Bindings: Env }>, preview: Preview | null): Promise<Response> {
@@ -328,6 +353,8 @@ app.get("/", async (c) => {
 });
 
 app.get("/about", (c) => page(c, ABOUT));
+app.get("/records", (c) => page(c, RECORDS));
+app.get("/compare", (c) => page(c, COMPARE));
 
 app.get("/stats", async (c) => {
 	try {

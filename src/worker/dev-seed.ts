@@ -1,6 +1,8 @@
 import type { McStatus } from "./mc-status";
 import { legacyToHtml, stripCodes } from "./motd";
 import type { ArmourItem } from "./armour";
+import { flatten, type Groups } from "./metrics";
+import { dayOf, dayStart, historyRow, type FeedEvent, type ServerLog } from "./history";
 
 type Seed = { uuid: string; name: string; hours: number };
 
@@ -61,6 +63,54 @@ function statsFor(p: Seed, n: number): string {
 	});
 }
 
+// Forty days of made-up history, so the graphs and the feed show something.
+function historyFor(now: number) {
+	const today = dayOf(now);
+	const since = dayStart(today - 40);
+	const history: [string, number, number[]][] = [];
+	PLAYERS.forEach((p, n) => {
+		const { stats } = JSON.parse(statsFor(p, n)) as { stats: Groups };
+		const totals = historyRow(flatten(stats), 2);
+		// Goes back in time from the totals of now. The numbers look random but stay the same.
+		let left = 1;
+		for (let day = today - 1; day >= today - 40; day--) {
+			const roll = (day * 37 + n * 101) % 17;
+			if (roll > 11 - n / 2) continue;
+			left -= roll / 900;
+			history.push([p.uuid, day, totals.map((value) => Math.round(value * left))]);
+		}
+	});
+
+	const short = (i: number) => ({ uuid: PLAYERS[i].uuid.replace(/-/g, ""), name: PLAYERS[i].name });
+	const ago = (minutes: number) => now - minutes * 60_000;
+	const feed: FeedEvent[] = [
+		{ type: "join", at: ago(4000), end: ago(3700), ...short(6) },
+		{ type: "advancement", at: ago(2900), id: "nether/create_full_beacon", ...short(1) },
+		{ type: "advancement", at: ago(2880), id: "adventure/kill_all_mobs", ...short(7) },
+		{ type: "milestone", at: ago(1500), key: "total:mined", value: 100_000, ...short(3) },
+		{ type: "join", at: ago(900), end: ago(899.5), ...short(4) },
+		{ type: "new", at: ago(400), ...short(11) },
+		{ type: "join", at: ago(300), end: ago(170), ...short(8) },
+		{ type: "milestone", at: ago(160), key: "custom:play_time", value: 400, ...short(0) },
+		{ type: "advancement", at: ago(90), id: "story/mine_diamond", ...short(2) },
+		{ type: "join", at: ago(65), ...short(0) },
+	];
+	const log: ServerLog = {
+		version: now,
+		since,
+		peak: { count: 9, at: dayStart(today - 12) + 72_000_000 },
+		peaks: Object.fromEntries(
+			Array.from({ length: 40 }, (_, i) => [today - i, i === 12 ? 9 : (i * 7) % 6]),
+		),
+		outages: [
+			[dayStart(today - 21) + 30_000_000, dayStart(today - 20) + 20_000_000],
+			[dayStart(today - 6) + 10_000_000, dayStart(today - 6) + 13_000_000],
+			[dayStart(today - 2) + 40_000_000, dayStart(today - 2) + 40_300_000],
+		],
+	};
+	return { history, feed, log };
+}
+
 export async function seedDev(stub: DurableObjectStub<McStatus>): Promise<void> {
 	// ingestStats skips rows that did not change, so a second call costs little.
 	await stub.ingestStats(
@@ -76,6 +126,8 @@ export async function seedDev(stub: DurableObjectStub<McStatus>): Promise<void> 
 			},
 		})),
 	);
+
+	await stub.devFill(historyFor(Date.now()));
 
 	const motd = "§aThe Region §7(test data)";
 	const online = PLAYERS.slice(0, 4).map((p) => ({

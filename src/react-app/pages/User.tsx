@@ -12,6 +12,9 @@ import { presenceLines, shortId, usePresence } from "../hooks/usePresence";
 import ArmourView from "../components/ArmourView";
 import type { Armour } from "../../worker/armour";
 import { locatorColour } from "../../worker/locator";
+import Progress from "../components/Progress";
+import StatGroup from "../components/StatGroup";
+import { CATEGORY_NAMES, formatValue, pretty, sortCategories, statLink } from "../format";
 
 type Entry = {
 	value: number;
@@ -47,49 +50,7 @@ type Profile = {
 	armour: Armour | null;
 };
 
-const CATEGORY_NAMES: Record<string, string> = {
-	total: "Totals",
-	custom: "General",
-	mined: "Blocks mined",
-	broken: "Items broken",
-	crafted: "Items crafted",
-	used: "Items used",
-	picked_up: "Items picked up",
-	dropped: "Items dropped",
-	killed: "Mobs killed",
-	killed_by: "Killed by mobs",
-};
-
-// These groups show first. Other groups follow in the order of the server.
-const ORDER = ["total", "custom"];
 const OPEN = ["total"];
-
-const formatTicks = (ticks: number) => {
-	const minutes = Math.floor(ticks / 20 / 60);
-	return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-};
-
-const km = (cm: number) => `${(cm / 100000).toFixed(2)} km`;
-
-function formatValue(category: string, key: string, value: number) {
-	if (category === "total" && key.endsWith("_time")) return formatTicks(value);
-	if (category === "total" && key === "distance") return km(value);
-	if (category === "custom") {
-		if (key.endsWith("_one_cm")) return km(value);
-		if (key.includes("time") || key === "play_one_minute") return formatTicks(value);
-		if (key.startsWith("damage_")) return (value / 10).toFixed(1);
-	}
-	return value.toLocaleString();
-}
-
-const pretty = (key: string) => {
-	const text = key.replace(/_/g, " ");
-	return (text.charAt(0).toUpperCase() + text.slice(1)).replace(/^Afk/, "AFK");
-};
-
-// Builds the link to the leaderboard with one column. The key is "category:id".
-const statLink = (category: string, key: string) =>
-	`/stats?${new URLSearchParams({ columns: `${category}:${key}` }).toString()}`;
 
 const STEVE = "/skins/steve.png";
 
@@ -154,7 +115,8 @@ function Rank({
 				onMouseEnter={() => setHover(true)}
 				onMouseLeave={() => setHover(false)}
 			>
-				#{entry.rank} globally
+				#{entry.rank}
+				<span className="rank-word"> globally</span>
 			</button>
 			{show && (
 				<div ref={popRef} className="rank-pop" role="tooltip">
@@ -240,14 +202,14 @@ function User() {
 	const colour = locatorColour(profile.uuid);
 	const statusLabel = !presence.ready ? "Status unknown" : online ? (afk ? "AFK" : "Online") : "Offline";
 
-	const categories = Object.keys(profile.stats).sort((a, b) => {
-		const ia = ORDER.indexOf(a);
-		const ib = ORDER.indexOf(b);
-		return (ia === -1 ? ORDER.length : ia) - (ib === -1 ? ORDER.length : ib);
-	});
+	const categories = sortCategories(Object.keys(profile.stats));
 
 	return (
 		<>
+			<div className="player-container">
+				<div className="player-3d"></div>
+			</div>
+
 			<div className="lb-player" style={{ justifyContent: "center" }}>
 				<Head
 					skin={profile.skin}
@@ -261,7 +223,10 @@ function User() {
 			<div className="locator-bar" style={{ backgroundColor: colour }} />
 			<p className="lb-note">Locator bar colour: {colour.toUpperCase()}</p>
 			<p>
-				<Link to="/stats">Back to the leaderboard</Link>
+				<Link to="/stats">Back to the leaderboard</Link> |{" "}
+				<Link to={`/compare?${new URLSearchParams({ a: profile.name }).toString()}`}>
+					Compare with another player
+				</Link>
 			</p>
 			<p className="lb-player" style={{ justifyContent: "center" }}>
 				<OnlineDot online={online} afk={afk} lines={() => presenceLines(presence, profile.uuid)}/>
@@ -305,6 +270,17 @@ function User() {
 			)}
 
 			{(profile.whitelisted || showStats) && (
+				<Progress
+					key={profile.uuid}
+					name={profile.name}
+					stats={profile.stats}
+					advancements={Object.keys(profile.advancements.done).length}
+					firstJoined={profile.firstJoined}
+					lastSeen={online ? null : lastSeen}
+				/>
+			)}
+
+			{(profile.whitelisted || showStats) && (
 				<details className="adv-fold" open>
 					<summary>Advancements</summary>
 					<Advancements profile={profile} />
@@ -334,39 +310,43 @@ function User() {
 				);
 				const rank = profile.ranking?.categories[category];
 				return (
-					<details key={category} open={OPEN.includes(category)}>
-						<summary>
-							{CATEGORY_NAMES[category] ?? pretty(category)} ({entries.length})
-							{rank && (
-								<span className="lb-group">
-									{" "}
-									|{" "}
-									<Link to={statLink("score", category)} className="lb-group lb-rank-link">
-										Rank #{rank.position} of {rank.players} | {rank.held} of {rank.possible} stats (
-										{Math.round((rank.held / rank.possible) * 100)}%)
-									</Link>
-								</span>
-							)}
-						</summary>
-						<table className={`lb user-table${profile.whitelisted ? "" : " struck"}`}>
-							<tbody>
-								{entries.map(([key, entry]) => (
-									<tr key={key}>
-										<Rank
-											entry={entry}
-											category={category}
-											statKey={key}
-											player={profile.name}
-										/>
-										<td>
-											<Link to={statLink(category, key)}>{pretty(key)}</Link>
-										</td>
-										<td>{formatValue(category, key, entry.value)}</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					</details>
+					<StatGroup
+						key={category}
+						rows={entries}
+						startOpen={OPEN.includes(category)}
+						title={`${CATEGORY_NAMES[category] ?? pretty(category)} (${entries.length.toLocaleString()})`}
+						extra={
+							rank && (
+								<Link to={statLink("score", category)} className="lb-group lb-rank-link">
+									Rank #{rank.position} of {rank.players} | {rank.held} of {rank.possible} stats (
+									{Math.round((rank.held / rank.possible) * 100)}%)
+								</Link>
+							)
+						}
+					>
+						{(visible) => (
+							<table
+								className={`lb user-table record-table${profile.whitelisted ? "" : " struck"}`}
+							>
+								<tbody>
+									{visible.map(([key, entry]) => (
+										<tr key={key}>
+											<Rank
+												entry={entry}
+												category={category}
+												statKey={key}
+												player={profile.name}
+											/>
+											<td className="stat-name">
+												<Link to={statLink(category, key)}>{pretty(key)}</Link>
+											</td>
+											<td className="end">{formatValue(category, key, entry.value)}</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						)}
+					</StatGroup>
 				);
 			})}
 		</>
