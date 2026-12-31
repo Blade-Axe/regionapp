@@ -1,0 +1,36 @@
+/* The "Progress" part of the user page. */
+
+/* The numbers of the axis stay above the bars. */
+.day-grid {
+	z-index: 1;
+}
+.day-grid span {
+	padding: 0 0.2em;
+	background-color: color-mix(in srgb, var(--surface) 75%, transparent);
+}
+
+/* The same height as the chart, so the page does not move while the data loads. */
+.progress-wait {
+	min-height: 17rem;
+}
+
+/* The table is never wider than its box. Long text goes to the next line. */
+.progress-table .lb {
+	table-layout: fixed;
+}
+.progress-table .lb th,
+.progress-table .lb td {
+	overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+	.progress-table .lb th,
+	.progress-table .lb td {
+		padding: 0.5rem 0.3rem;
+		font-size: 0.75em;
+		white-space: normal;
+	}
+	/* The name of the statistic already shows the category. */
+	.progress .lb-results .lb-group {
+		display: none;
+	}
+}

@@ -35,8 +35,23 @@ export function historyRow(flat: Flat, advancements: number): number[] {
 
 export type HistoryAnswer = {
 	since: number; // when the site started to keep the history
-	rows: [day: number, values: number[]][]; // the totals at the end of the day, oldest day first
+	// The totals at the end of the day, oldest day first. The order of the values is the one of
+	// HISTORY_KEYS. The answer for one statistic ("?stat=") has only one value.
+	rows: [day: number, values: number[]][];
 };
+
+// All statistics that changed, each with its change. A day changes only a small part of them.
+export function gainsBetween(before: Flat, after: Flat): Flat {
+	const gains: Flat = {};
+	const isNewPlayer = Object.keys(before).length === 0;
+	for (const [key, value] of Object.entries(after)) {
+		// Old data can miss a total. Then the old value is not known.
+		if (before[key] === undefined && key.startsWith("total:") && !isNewPlayer) continue;
+		const gain = value - (before[key] ?? 0);
+		if (gain !== 0) gains[key] = gain;
+	}
+	return gains;
+}
 
 export type FeedEvent = { at: number; uuid: string; name: string } & (
 	| { type: "join"; end?: number } // "end" is there after the player left
@@ -115,6 +130,7 @@ export function passedMilestones(before: Flat, after: Flat): { key: string; valu
 export type ServerLog = {
 	version: number; // the time of the last change of this value or of the feed
 	since: number; // when the site started to keep this
+	allSince?: number; // when the site started to keep the daily gain of every statistic
 	peak: { count: number; at: number } | null;
 	peaks: Record<string, number>; // day -> most players online at the same time
 	outages: [from: number, to: number | null][]; // "null" is an outage that continues

@@ -6,6 +6,7 @@ import {
 	FEED_SIZE,
 	activeTime,
 	dayOf,
+	gainsBetween,
 	historyRow,
 	newLog,
 	passedMilestones,
@@ -166,6 +167,25 @@ export class McStatus extends DurableObject<Env> {
 			) WITHOUT ROWID
 		`);
 
+		// One row for each day that a player played: every statistic that changed, with its gain.
+		ctx.storage.sql.exec(`
+			CREATE TABLE IF NOT EXISTS gains (
+				uuid TEXT NOT NULL,
+				day INTEGER NOT NULL,
+				data TEXT NOT NULL,
+				PRIMARY KEY (uuid, day)
+			) WITHOUT ROWID
+		`);
+
+		// The statistics of each player at the start of the last day that they played.
+		// The gain of that day is the difference between player_flat and this copy.
+		ctx.storage.sql.exec(`
+			CREATE TABLE IF NOT EXISTS day_start (
+				uuid TEXT PRIMARY KEY,
+				flat TEXT NOT NULL
+			) WITHOUT ROWID
+		`);
+
 		ctx.blockConcurrencyWhile(async () => {
 			const [catalog, skins, unlisted, lastDays, state, firstJoined, lastSeen, lastJoined, version, log] = await Promise.all([
 				ctx.storage.get<string[]>("catalog"),
@@ -195,6 +215,14 @@ export class McStatus extends DurableObject<Env> {
 				const now = Date.now();
 				this.log = newLog(this.state.online, now);
 				updateLog(this.log, this.state.online, this.state.players.online, now);
+				await ctx.storage.put("log", this.log);
+			}
+			if (!this.log.allSince) {
+				// This copy occurs one time only. The gains of all players begin now.
+				ctx.storage.sql.exec(
+					"INSERT OR IGNORE INTO day_start (uuid, flat) SELECT uuid, flat FROM player_flat",
+				);
+				this.log.allSince = Date.now();
 				await ctx.storage.put("log", this.log);
 			}
 		});
@@ -258,13 +286,20 @@ export class McStatus extends DurableObject<Env> {
 					if (old) {
 						const before = JSON.parse(old.flat) as Flat;
 						// The first change of a new day. The old values are the last ones of their day.
-						if (dayOf(old.updated) < dayOf(now)) this.saveDay(row.uuid, dayOf(old.updated), before);
+						if (dayOf(old.updated) < dayOf(now)) {
+							this.saveDay(row.uuid, dayOf(old.updated), before, old.flat);
+						}
 						for (const milestone of passedMilestones(before, flat)) {
 							events.push({ ...person, type: "milestone", ...milestone });
 						}
-					} else if (now - (Number(row.first) || 0) < NEW_PLAYER_MS) {
-						events.push({ ...person, type: "new" });
-						this.weekStart = null;
+					} else {
+						const isNew = now - (Number(row.first) || 0) < NEW_PLAYER_MS;
+						if (isNew) {
+							events.push({ ...person, type: "new" });
+							this.weekStart = null;
+						}
+						// A new player starts at zero. For other players, the values before now are not a gain.
+						this.saveDayStart(row.uuid, isNew ? "{}" : json);
 					}
 
 					sql.exec(
@@ -425,7 +460,8 @@ export class McStatus extends DurableObject<Env> {
 	}
 
 	// Writes one row to the history. This happens one time for each player and day.
-	private saveDay(uuid: string, day: number, flat: Flat): void {
+	// "json" is the text of "flat".
+	private saveDay(uuid: string, day: number, flat: Flat, json: string): void {
 		const sql = this.ctx.storage.sql;
 		const adv = sql
 			.exec<{ done: string }>("SELECT done FROM player_adv WHERE uuid = ?", uuid)
@@ -438,6 +474,28 @@ export class McStatus extends DurableObject<Env> {
 			JSON.stringify(historyRow(flat, count)),
 		);
 		this.weekStart = null;
+
+		const start = sql
+			.exec<{ flat: string }>("SELECT flat FROM day_start WHERE uuid = ?", uuid)
+			.toArray()[0];
+		if (start?.flat === json) return;
+		if (start) {
+			sql.exec(
+				"INSERT OR REPLACE INTO gains (uuid, day, data) VALUES (?, ?, ?)",
+				uuid,
+				day,
+				JSON.stringify(gainsBetween(JSON.parse(start.flat) as Flat, flat)),
+			);
+		}
+		this.saveDayStart(uuid, json);
+	}
+
+	private saveDayStart(uuid: string, json: string): void {
+		this.ctx.storage.sql.exec(
+			"INSERT OR REPLACE INTO day_start (uuid, flat) VALUES (?, ?)",
+			uuid,
+			json,
+		);
 	}
 
 	private async loadFeed(): Promise<FeedEvent[]> {
@@ -947,8 +1005,57 @@ export class McStatus extends DurableObject<Env> {
 		return JSON.stringify(answer);
 	}
 
+	// The daily totals of one statistic of one player. It goes back in time from the start of the
+	// last day, and subtracts the gain of each day. The answer does not have the values of today.
+	getStatHistory(name: string, key: string): string | null {
+		const lower = name.toLowerCase();
+		const me = this.loadEveryone().find((p) => p.name.toLowerCase() === lower);
+		if (!me || !isKey(key)) return null;
+		const sql = this.ctx.storage.sql;
+		// The database takes the one value out of each row, so the object does not read all the text.
+		const path = `$."${key}"`;
+		const start = sql
+			.exec<{ value: number | null }>(
+				"SELECT json_extract(flat, ?) AS value FROM day_start WHERE uuid = ?",
+				path,
+				me.uuid,
+			)
+			.toArray()[0];
+		const days = sql
+			.exec<{ day: number; gain: number | null }>(
+				"SELECT day, json_extract(data, ?) AS gain FROM gains WHERE uuid = ? ORDER BY day DESC LIMIT ?",
+				path,
+				me.uuid,
+				HISTORY_ROWS,
+			)
+			.toArray();
+
+		const since = this.log.allSince ?? Date.now();
+		const rows: HistoryAnswer["rows"] = [];
+		let total = start?.value ?? 0;
+		for (const { day, gain } of days) {
+			if (!gain) continue;
+			rows.push([day, [total]]);
+			total -= gain;
+		}
+		// The value before the first day. With it, the first day also has a gain.
+		const first =
+			days.length === HISTORY_ROWS
+				? days[days.length - 1].day
+				: dayOf(Math.max(since, this.firstJoined.get(shortId(me.uuid)) ?? 0));
+		rows.push([first - 1, [total]]);
+		const answer: HistoryAnswer = { since, rows: rows.reverse() };
+		return JSON.stringify(answer);
+	}
+
 	// Local development only. The build removes the content of this method.
-	async devFill(data: { history: [string, number, number[]][]; feed: FeedEvent[]; log: ServerLog }): Promise<void> {
+	async devFill(data: {
+		history: [string, number, number[]][];
+		gains: [string, number, Flat][];
+		starts: [string, Flat][];
+		feed: FeedEvent[];
+		log: ServerLog;
+	}): Promise<void> {
 		if (import.meta.env.DEV) {
 			if (await this.ctx.storage.get("filled")) return;
 			for (const [uuid, day, values] of data.history) {
@@ -959,6 +1066,15 @@ export class McStatus extends DurableObject<Env> {
 					JSON.stringify(values),
 				);
 			}
+			for (const [uuid, day, gains] of data.gains) {
+				this.ctx.storage.sql.exec(
+					"INSERT OR REPLACE INTO gains (uuid, day, data) VALUES (?, ?, ?)",
+					uuid,
+					day,
+					JSON.stringify(gains),
+				);
+			}
+			for (const [uuid, flat] of data.starts) this.saveDayStart(uuid, JSON.stringify(flat));
 			this.feed = data.feed;
 			this.log = data.log;
 			this.weekStart = null;

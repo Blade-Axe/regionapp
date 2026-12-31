@@ -318,6 +318,17 @@ app.get("/api/activity", (c) =>
 app.get("/api/history/:name", (c) => {
 	const name = c.req.param("name").toLowerCase();
 	if (!/^[a-z0-9_.-]{1,32}$/.test(name)) return c.json({ error: "Bad name" }, 400);
+	// With "?stat=mined:diamond_ore", the answer has only this statistic.
+	const stat = c.req.query("stat");
+	if (stat !== undefined) {
+		if (!isKey(stat)) return c.json({ error: "Bad statistic" }, 400);
+		return cached(
+			c,
+			`/api/history/${name}?${new URLSearchParams({ stat }).toString()}`,
+			async () => c.env.MC_STATUS.getByName("main").getStatHistory(name, stat),
+			600,
+		);
+	}
 	return cached(
 		c,
 		`/api/history/${name}`,

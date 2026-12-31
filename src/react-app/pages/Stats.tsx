@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import Head from "../components/Head";
 import { McPixelButton } from "../components/mc-ui";
+import StatPicker from "../components/StatPicker";
 import { Link, useSearchParams } from "react-router";
 import Star from "../components/Star";
 import { useTitle } from "../hooks/useTitle";
 import { useLiveJson } from "../hooks/useLiveJson";
 import OnlineDot from "../components/OnlineDot";
 import { formatMetric } from "../format";
-import { searchMetrics, type Meta } from "../../worker/metrics";
+import type { Meta } from "../../worker/metrics";
 import { presenceLines, shortId, usePresence } from "../hooks/usePresence";
 
 type Row = {
@@ -59,16 +60,7 @@ function loadKeys(): Promise<string[]> {
 	return keysCache;
 }
 
-function Picker({
-	title,
-	onPick,
-	onClose,
-}: {
-	title: string;
-	onPick: (key: string) => void;
-	onClose: () => void;
-}) {
-	const [query, setQuery] = useState("");
+function Picker(props: { title: string; onPick: (key: string) => void; onClose: () => void }) {
 	const [keys, setKeys] = useState<string[] | null>(null);
 
 	useEffect(() => {
@@ -81,41 +73,7 @@ function Picker({
 		};
 	}, []);
 
-	const results = useMemo(() => searchMetrics(keys ?? [], query), [keys, query]);
-
-	return (
-		<div className="lb-picker">
-			<div className="lb-picker-head">
-				<strong>{title}</strong>
-				<McPixelButton size="xs" danger onClick={onClose}>
-					Close
-				</McPixelButton>
-			</div>
-			<input
-				type="search"
-				autoFocus
-				placeholder="Search: diamond, zombie, crafted, jump..."
-				value={query}
-				onChange={(e) => setQuery(e.target.value)}
-			/>
-			<ul className="lb-results">
-				{results.map((m) => (
-					<li key={m.key}>
-						<button onClick={() => onPick(m.key)}>
-							<span>{m.label}</span>
-							<span className="lb-group">{m.group}</span>
-						</button>
-					</li>
-				))}
-			</ul>
-			{query !== "" && results.length >= 100 && (
-				<p className="lb-group">Only the first 100 results show. Type more to narrow them.</p>
-			)}
-			{query !== "" && results.length === 0 && (
-				<p className="lb-group">{keys ? "No statistic found." : "Loading statistics..."}</p>
-			)}
-		</div>
-	);
+	return <StatPicker keys={keys} {...props} />;
 }
 
 function Stats() {

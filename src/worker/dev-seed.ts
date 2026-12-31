@@ -1,8 +1,8 @@
 import type { McStatus } from "./mc-status";
 import { legacyToHtml, stripCodes } from "./motd";
 import type { ArmourItem } from "./armour";
-import { flatten, type Groups } from "./metrics";
-import { dayOf, dayStart, historyRow, type FeedEvent, type ServerLog } from "./history";
+import { flatten, type Flat, type Groups } from "./metrics";
+import { dayOf, dayStart, gainsBetween, historyRow, type FeedEvent, type ServerLog } from "./history";
 
 type Seed = { uuid: string; name: string; hours: number };
 
@@ -68,17 +68,28 @@ function historyFor(now: number) {
 	const today = dayOf(now);
 	const since = dayStart(today - 40);
 	const history: [string, number, number[]][] = [];
+	const gains: [string, number, Flat][] = [];
+	const starts: [string, Flat][] = [];
 	PLAYERS.forEach((p, n) => {
 		const { stats } = JSON.parse(statsFor(p, n)) as { stats: Groups };
-		const totals = historyRow(flatten(stats), 2);
+		const flat = flatten(stats);
+		const totals = historyRow(flat, 2);
+		const part = (left: number): Flat =>
+			Object.fromEntries(Object.entries(flat).map(([key, value]) => [key, Math.round(value * left)]));
 		// Goes back in time from the totals of now. The numbers look random but stay the same.
 		let left = 1;
+		const days: { day: number; flat: Flat }[] = [];
 		for (let day = today - 1; day >= today - 40; day--) {
 			const roll = (day * 37 + n * 101) % 17;
 			if (roll > 11 - n / 2) continue;
 			left -= roll / 900;
 			history.push([p.uuid, day, totals.map((value) => Math.round(value * left))]);
+			days.push({ day, flat: part(left) });
 		}
+		starts.push([p.uuid, days[0].flat]);
+		days.slice(0, -1).forEach(({ day, flat }, i) => {
+			gains.push([p.uuid, day, gainsBetween(days[i + 1].flat, flat)]);
+		});
 	});
 
 	const short = (i: number) => ({ uuid: PLAYERS[i].uuid.replace(/-/g, ""), name: PLAYERS[i].name });
@@ -98,6 +109,7 @@ function historyFor(now: number) {
 	const log: ServerLog = {
 		version: now,
 		since,
+		allSince: since,
 		peak: { count: 9, at: dayStart(today - 12) + 72_000_000 },
 		peaks: Object.fromEntries(
 			Array.from({ length: 40 }, (_, i) => [today - i, i === 12 ? 9 : (i * 7) % 6]),
@@ -108,7 +120,7 @@ function historyFor(now: number) {
 			[dayStart(today - 2) + 40_000_000, dayStart(today - 2) + 40_300_000],
 		],
 	};
-	return { history, feed, log };
+	return { history, gains, starts, feed, log };
 }
 
 export async function seedDev(stub: DurableObjectStub<McStatus>): Promise<void> {

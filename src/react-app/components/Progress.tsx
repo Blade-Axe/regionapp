@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import DayChart, { type ChartPoint } from "./DayChart";
 import McSelect from "./McSelect";
+import StatPicker from "./StatPicker";
 import { McPixelButton } from "./mc-ui";
 import { formatDay, formatMetric } from "../format";
-import { dayOf, HISTORY_KEYS, type HistoryAnswer, type HistoryKey } from "../../worker/history";
-import { describe, type Kind } from "../../worker/metrics";
+import "../progress.css";
+import { dayOf, HISTORY_KEYS, type HistoryAnswer } from "../../worker/history";
+import { BUILTIN, describe, isBuiltin, type Kind } from "../../worker/metrics";
 
 const PERIODS = [
 	{ value: "30", label: "30 days" },
@@ -13,6 +15,10 @@ const PERIODS = [
 ];
 // A longer period shows one bar for each week.
 const MAX_DAYS_AS_BARS = 90;
+
+// The value in the statistic list that opens the search.
+const OTHER = "other";
+const MAIN_KEYS: readonly string[] = HISTORY_KEYS;
 
 type Total = { day: number; value: number };
 type Step = { day: number; gain: number | null; total: number | null };
@@ -30,7 +36,7 @@ function axisText(kind: Kind, value: number) {
 			: `${Math.floor(value / 72_000) || ""}${value >= 72_000 ? "h " : ""}${Math.round(value / 1_200) % 60}m`;
 	}
 	const amount = kind === "distance" ? value / 100_000 : value;
-	const text = amount.toLocaleString(undefined, { maximumFractionDigits: 1 });
+	const text = amount.toLocaleString(undefined, { maximumFractionDigits: amount < 100 ? 1 : 0 });
 	return kind === "distance" ? `${text} km` : text;
 }
 
@@ -56,30 +62,56 @@ function Progress({
 	firstJoined: number | null;
 	lastSeen: number | null; // null when the player is online
 }) {
-	const [history, setHistory] = useState<HistoryAnswer | null>(null);
-	const [failed, setFailed] = useState(false);
-	const [metric, setMetric] = useState<HistoryKey>("custom:play_time");
+	const [loaded, setLoaded] = useState<{ url: string; data: HistoryAnswer | null } | null>(null);
+	const [metric, setMetric] = useState("custom:play_time");
+	const [picking, setPicking] = useState(false);
 	const [period, setPeriod] = useState("30");
 	const [mode, setMode] = useState<"gain" | "total">("gain");
 	const [today] = useState(() => dayOf(Date.now()));
 
+	// The main statistics come in one answer. Each other statistic has its own answer.
+	const isMain = MAIN_KEYS.includes(metric);
+	const url =
+		`/api/history/${encodeURIComponent(name)}` +
+		(isMain ? "" : `?${new URLSearchParams({ stat: metric }).toString()}`);
+
 	useEffect(() => {
 		let stale = false;
-		fetch(`/api/history/${encodeURIComponent(name)}`)
+		fetch(url)
 			.then((res) => {
 				if (!res.ok) throw new Error("Bad response");
 				return res.json() as Promise<HistoryAnswer>;
 			})
 			.then((data) => {
-				if (!stale) setHistory(data);
+				if (!stale) setLoaded({ url, data });
 			})
 			.catch(() => {
-				if (!stale) setFailed(true);
+				if (!stale) setLoaded({ url, data: null });
 			});
 		return () => {
 			stale = true;
 		};
-	}, [name]);
+	}, [url]);
+
+	const history = loaded?.url === url ? loaded.data : null;
+	const failed = loaded?.url === url && loaded.data === null;
+
+	// The search shows only the statistics that this player has. The highest value is first.
+	const choices = useMemo(() => {
+		if (!picking) return null;
+		const values = new Map<string, number>(
+			Object.entries(stats).flatMap(([category, entries]) =>
+				Object.entries(entries).map(([id, { value }]) => [`${category}:${id}`, value] as const),
+			),
+		);
+		return {
+			builtin: BUILTIN.filter((m) => values.get(m.key)),
+			keys: [...values]
+				.filter(([key, value]) => value > 0 && !isBuiltin(key))
+				.sort((a, b) => b[1] - a[1])
+				.map(([key]) => key),
+		};
+	}, [picking, stats]);
 
 	const cut = metric.indexOf(":");
 	const now =
@@ -90,7 +122,7 @@ function Progress({
 	// One step for each day of the period, or for each week of a year.
 	const steps = useMemo<Step[]>(() => {
 		if (!history) return [];
-		const index = HISTORY_KEYS.indexOf(metric);
+		const index = isMain ? MAIN_KEYS.indexOf(metric) : 0;
 		const totals: Total[] = history.rows.map(([day, values]) => ({ day, value: values[index] ?? 0 }));
 
 		// The values of now belong to the last day that the player was on the server.
@@ -132,9 +164,7 @@ function Progress({
 			});
 		}
 		return weekly;
-	}, [history, metric, period, now, lastSeen, firstJoined, today]);
-
-	if (failed) return null;
+	}, [history, metric, isMain, period, now, lastSeen, firstJoined, today]);
 
 	const { kind, label } = describe(metric);
 	const isWeekly = Number(period) > MAX_DAYS_AS_BARS;
@@ -155,88 +185,116 @@ function Progress({
 	const lowest = Math.min(...values);
 	const highest = Math.max(...values);
 	const periodLabel = PERIODS.find((p) => p.value === period)?.label ?? "";
+	const isPartial = history !== null && dayOf(history.since) > today - Number(period) + 1;
 
 	return (
 		<details className="adv-fold" open>
 			<summary>Progress</summary>
-			{!history ? (
-				<p>Loading progress...</p>
-			) : (
-				<div className="progress">
-					<div className="progress-choices">
-						<McSelect
-							label="Statistic"
-							value={metric}
-							options={HISTORY_KEYS.map((key) => ({ value: key, label: describe(key).label }))}
-							onChange={(next) => setMetric(next as HistoryKey)}
-						/>
-						<McSelect label="Period" value={period} options={PERIODS} onChange={setPeriod} />
-						<div className="progress-modes">
-							<McPixelButton
-								size="sm"
-								active={mode === "gain"}
-								aria-pressed={mode === "gain"}
-								onClick={() => setMode("gain")}
-							>
-								{isWeekly ? "Each week" : "Each day"}
-							</McPixelButton>
-							<McPixelButton
-								size="sm"
-								active={mode === "total"}
-								aria-pressed={mode === "total"}
-								onClick={() => setMode("total")}
-							>
-								Total
-							</McPixelButton>
-						</div>
+			<div className="progress">
+				<div className="progress-choices">
+					<McSelect
+						label="Statistic"
+						value={metric}
+						options={[
+							...(isMain ? MAIN_KEYS : [...MAIN_KEYS, metric]).map((key) => ({
+								value: key,
+								label: describe(key).label,
+							})),
+							{ value: OTHER, label: "Other statistic..." },
+						]}
+						onChange={(next) => {
+							setPicking(next === OTHER);
+							if (next !== OTHER) setMetric(next);
+						}}
+					/>
+					<McSelect label="Period" value={period} options={PERIODS} onChange={setPeriod} />
+					<div className="progress-modes">
+						<McPixelButton
+							size="sm"
+							active={mode === "gain"}
+							aria-pressed={mode === "gain"}
+							onClick={() => setMode("gain")}
+						>
+							{isWeekly ? "Each week" : "Each day"}
+						</McPixelButton>
+						<McPixelButton
+							size="sm"
+							active={mode === "total"}
+							aria-pressed={mode === "total"}
+							onClick={() => setMode("total")}
+						>
+							Total
+						</McPixelButton>
 					</div>
-
-					{known.length === 0 ? (
-						<p className="lb-note">
-							There is no progress to show yet. The site keeps the history since{" "}
-							{new Date(history.since).toLocaleDateString()}. The first bar comes after {name} plays on
-							one more day.
-						</p>
-					) : (
-						<>
-							<DayChart
-								key={`${metric}-${period}-${mode}`}
-								label={`${label}, ${periodLabel}`}
-								points={points}
-								line={mode === "total"}
-								min={mode === "total" && highest > lowest ? lowest : 0}
-								max={mode === "total" ? highest : roundUp(kind, highest)}
-								axis={(value) => axisText(kind, value)}
-								summary={`${label}: ${formatMetric(kind, sum)} in ${periodLabel}.`}
-							/>
-							<details className="progress-table">
-								<summary>Show as a table</summary>
-								<table className="lb">
-									<thead>
-										<tr>
-											<th>{isWeekly ? "Week of" : "Day"}</th>
-											<th>{label}</th>
-											<th>Total</th>
-										</tr>
-									</thead>
-									<tbody>
-										{known
-											.filter((s) => s.gain)
-											.reverse()
-											.map((s) => (
-												<tr key={s.day}>
-													<td>{formatDay(s.day, true)}</td>
-													<td>{formatMetric(kind, s.gain ?? 0)}</td>
-													<td>{formatMetric(kind, s.total ?? 0)}</td>
-												</tr>
-											))}
-									</tbody>
-								</table>
-							</details>
-						</>
-					)}
 				</div>
-			)}
+
+				{choices && (
+					<StatPicker
+						title="Select a statistic"
+						keys={choices.keys}
+						builtin={choices.builtin}
+						onPick={(key) => {
+							setMetric(key);
+							setPicking(false);
+						}}
+						onClose={() => setPicking(false)}
+					/>
+				)}
+
+				{!history ? (
+					<p className="lb-note progress-wait">
+						{failed ? "The progress is not available now." : "Loading progress..."}
+					</p>
+				) : known.length === 0 ? (
+					<p className="lb-note">
+						There is no progress to show yet. The site keeps the history since{" "}
+						{new Date(history.since).toLocaleDateString()}. The first bar comes after {name} plays on
+						one more day.
+					</p>
+				) : (
+					<>
+						<DayChart
+							key={`${metric}-${period}-${mode}`}
+							label={`${label}, ${periodLabel}`}
+							points={points}
+							line={mode === "total"}
+							min={mode === "total" && highest > lowest ? lowest : 0}
+							max={mode === "total" ? highest : roundUp(kind, highest)}
+							axis={(value) => axisText(kind, value)}
+							summary={`${label}: ${formatMetric(kind, sum)} in ${periodLabel}.`}
+						/>
+						{isPartial && (
+							<p className="lb-note home-small">
+								The site keeps this since {new Date(history.since).toLocaleDateString()}.
+							</p>
+						)}
+						<details className="progress-table">
+							<summary>Show as a table</summary>
+							<table className="lb">
+								<thead>
+									<tr>
+										<th>{isWeekly ? "Week of" : "Day"}</th>
+										<th>Gain</th>
+										<th>Total</th>
+									</tr>
+								</thead>
+								<tbody>
+									{known
+										.filter((s) => s.gain)
+										.reverse()
+										.map((s) => (
+											<tr key={s.day}>
+												<td>{formatDay(s.day, true)}</td>
+												<td>{formatMetric(kind, s.gain ?? 0)}</td>
+												<td>{formatMetric(kind, s.total ?? 0)}</td>
+											</tr>
+										))}
+								</tbody>
+							</table>
+						</details>
+					</>
+				)}
+			</div>
 		</details>
 	);
 }
